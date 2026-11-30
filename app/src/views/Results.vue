@@ -8,11 +8,6 @@
                 Results
             </h1>
 
-            <div v-if="lastContour !== null" class="contour-debug">
-                <strong>Contour (Debug):</strong>
-                <pre>{{ lastContour }}</pre>
-            </div>
-
             <v-list class="resultsTable">
                 <ResultRow
                     v-for="result in lastResults"
@@ -111,6 +106,7 @@
 <script>
 import ResultRow from '@/components/ResultRow';
 import store from '@/services/store';
+import { tuneUrl } from '@/js/tuneUrl';
 
 const TRANSPOSER_ORIGIN = 'https://www.abctransposer.de';
 
@@ -131,12 +127,24 @@ export default {
 
             transposerReady: false,
             transposerRequestId: null,
+
+            folkwikiResultsReady: false,
         };
     },
 
+    watch: {
+        lastResults: {
+            deep: true,
+            handler() {
+                if (this.folkwikiResultsReady) {
+                    this.sendFolkwikiResultsToIframe();
+                }
+            },
+        },
+    },
+
     created() {
-        // Register before the iframe finishes loading so its ready message
-        // cannot be missed.
+        // Install the listener before the iframe finishes loading.
         window.addEventListener('message', this.handleTransposerMessage);
     },
 
@@ -158,7 +166,8 @@ export default {
 
         getResultKey(result, fallback) {
             const settingID = this.getSettingID(result);
-            const tuneID = result &&
+            const tuneID =
+                result &&
                 result.setting &&
                 result.setting.tune_id;
 
@@ -206,6 +215,14 @@ export default {
             const message = event.data;
             if (!message || typeof message !== 'object') return;
 
+            // Abctransposer's Results view is ready to receive Folkwiki results.
+            if (message.type === 'abctransposer:ready-for-folkwiki-results') {
+                this.folkwikiResultsReady = true;
+                this.sendFolkwikiResultsToIframe();
+                return;
+            }
+
+            // Existing Folkwiki-to-Abctransposer contour-search handshake.
             if (message.type === 'folkwiki:ready') {
                 this.transposerReady = true;
                 this.sendContourToIframe();
@@ -227,6 +244,51 @@ export default {
                 this.externalSearchError =
                     message.error || 'Abctransposer search failed';
             }
+        },
+
+        sendFolkwikiResultsToIframe() {
+            const frame = this.$refs.transposerFrame;
+
+            if (!frame || !frame.contentWindow) return;
+
+            const results = (this.lastResults || []).map((result) => {
+                const setting = result.setting || {};
+                const settingID =
+                    result.settingID !== undefined && result.settingID !== null
+                        ? result.settingID
+                        : result.setting_id !== undefined &&
+                          result.setting_id !== null
+                            ? result.setting_id
+                            : setting.tune_id;
+
+                return {
+                    setting,
+                    display_name:
+                        result.display_name ||
+                        result.displayName ||
+                        '',
+                    aliases: Array.isArray(result.aliases)
+                        ? result.aliases
+                        : [],
+                    score: typeof result.score === 'number'
+                        ? result.score
+                        : null,
+                    settingID: settingID != null
+                        ? String(settingID)
+                        : null,
+                    url: settingID != null
+                        ? tuneUrl(String(settingID))
+                        : '',
+                };
+            });
+
+            frame.contentWindow.postMessage(
+                {
+                    type: 'folkwiki:additional-results',
+                    results,
+                },
+                TRANSPOSER_ORIGIN,
+            );
         },
 
         sendContourToIframe() {
