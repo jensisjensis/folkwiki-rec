@@ -1,49 +1,118 @@
 <template>
-    <v-container
-        v-if="lastResults.length"
-        class="viewContainerWrapper"
-    >
-        <h1 class="my-2">
-            Results
-        </h1>
+    <div>
+        <v-container
+            v-if="lastResults.length"
+            class="viewContainerWrapper"
+        >
+            <h1 class="my-2">
+                Results
+            </h1>
 
-        <div v-if="lastContour !== null" class="contour-debug">
-            <strong>Contour (Debug):</strong>
-            <pre>{{ lastContour }}</pre>
-        </div>
+            <div v-if="lastContour !== null" class="contour-debug">
+                <strong>Contour (Debug):</strong>
+                <pre>{{ lastContour }}</pre>
+            </div>
 
-        <v-list class="resultsTable">
-            <ResultRow
-                v-for="result in lastResults"
-                :key="getSettingID(result) || result.setting.tune_id"
-                :setting="result.setting"
-                :display-name="result.display_name"
-                :aliases="result.aliases || []"
-                :setting-i-d="getSettingID(result)"
-                :score="result.score"
-            />
-        </v-list>
-    </v-container>
+            <v-list class="resultsTable">
+                <ResultRow
+                    v-for="result in lastResults"
+                    :key="getResultKey(result, 'local')"
+                    :setting="result.setting"
+                    :display-name="result.display_name"
+                    :aliases="result.aliases || []"
+                    :setting-i-d="getSettingID(result)"
+                    :score="result.score"
+                />
+            </v-list>
 
-    <v-container v-else>
-        <h1 class="my-2">
-            Results
-        </h1>
+            <section
+                v-if="externalResults.length || externalSearchError"
+                class="external-results"
+            >
+                <h2 class="my-2">
+                    Additional matches from Abctransposer
+                </h2>
 
-        <div v-if="lastContour !== null" class="contour-debug">
-            <strong>Contour (Debug):</strong>
-            <pre>{{ lastContour }}</pre>
-        </div>
+                <p v-if="externalSearchError" class="external-error">
+                    {{ externalSearchError }}
+                </p>
 
-        <p>
-            Record audio to search the melody database.
-        </p>
-    </v-container>
+                <v-list
+                    v-if="externalResults.length"
+                    class="resultsTable"
+                >
+                    <ResultRow
+                        v-for="(result, index) in externalResults"
+                        :key="getResultKey(result, `external-${index}`)"
+                        :setting="result.setting"
+                        :display-name="result.display_name"
+                        :aliases="result.aliases || []"
+                        :setting-i-d="getSettingID(result)"
+                        :score="result.score"
+                        :result-url="getAbctransposerUrl(result)"
+                    />
+                </v-list>
+            </section>
+        </v-container>
+
+        <v-container v-else>
+            <h1 class="my-2">
+                Results
+            </h1>
+
+            <div v-if="lastContour !== null" class="contour-debug">
+                <strong>Contour (Debug):</strong>
+                <pre>{{ lastContour }}</pre>
+            </div>
+
+            <p>
+                Record audio to search the melody database.
+            </p>
+
+            <section
+                v-if="externalResults.length || externalSearchError"
+                class="external-results"
+            >
+                <h2 class="my-2">
+                    Additional matches from Abctransposer
+                </h2>
+
+                <p v-if="externalSearchError" class="external-error">
+                    {{ externalSearchError }}
+                </p>
+
+                <v-list
+                    v-if="externalResults.length"
+                    class="resultsTable"
+                >
+                    <ResultRow
+                        v-for="(result, index) in externalResults"
+                        :key="getResultKey(result, `external-${index}`)"
+                        :setting="result.setting"
+                        :display-name="result.display_name"
+                        :aliases="result.aliases || []"
+                        :setting-i-d="getSettingID(result)"
+                        :score="result.score"
+                        :result-url="getAbctransposerUrl(result)"
+                    />
+                </v-list>
+            </section>
+        </v-container>
+
+        <iframe
+            ref="transposerFrame"
+            title="Abctransposer contour search"
+            src="https://www.abctransposer.de/mic.html"
+            class="hidden-search-frame"
+        />
+    </div>
 </template>
 
 <script>
 import ResultRow from '@/components/ResultRow';
 import store from '@/services/store';
+
+const TRANSPOSER_ORIGIN = 'https://www.abctransposer.de';
 
 export default {
     name: 'SearchesView',
@@ -54,23 +123,133 @@ export default {
 
     data() {
         return {
-            lastResults: store.state.lastResults,
-            lastContour: store.state.lastContour
+            lastResults: store.state.lastResults || [],
+            lastContour: store.state.lastContour,
+
+            externalResults: [],
+            externalSearchError: '',
+
+            transposerReady: false,
+            transposerRequestId: null,
         };
+    },
+
+    created() {
+        // Register before the iframe finishes loading so its ready message
+        // cannot be missed.
+        window.addEventListener('message', this.handleTransposerMessage);
+    },
+
+    beforeDestroy() {
+        window.removeEventListener('message', this.handleTransposerMessage);
     },
 
     methods: {
         getSettingID(result) {
-            const settingID = result.settingID !== undefined &&
-                result.settingID !== null
-                ? result.settingID
-                : result.setting_id;
+            const settingID =
+                result.settingID !== undefined && result.settingID !== null
+                    ? result.settingID
+                    : result.setting_id;
 
             return settingID !== undefined && settingID !== null
                 ? String(settingID)
                 : null;
-        }
-    }
+        },
+
+        getResultKey(result, fallback) {
+            const settingID = this.getSettingID(result);
+            const tuneID = result &&
+                result.setting &&
+                result.setting.tune_id;
+
+            return settingID || tuneID || fallback;
+        },
+
+        getAbctransposerUrl(result) {
+            const setting = result && result.setting;
+
+            if (!setting || !setting.tunebook) {
+                return null;
+            }
+
+            const params = new URLSearchParams();
+            params.set('tunebook', setting.tunebook);
+
+            if (setting.group) {
+                params.set('set', setting.group);
+
+                if (
+                    setting.settuneindex !== undefined &&
+                    setting.settuneindex !== null
+                ) {
+                    params.set('settuneindex', setting.settuneindex);
+                }
+            } else if (
+                setting.index !== undefined &&
+                setting.index !== null
+            ) {
+                params.set('tune', setting.index);
+            } else {
+                return null;
+            }
+
+            return `${TRANSPOSER_ORIGIN}/index.php?${params.toString()}`;
+        },
+
+        handleTransposerMessage(event) {
+            const frame = this.$refs.transposerFrame;
+
+            // Accept messages only from the expected site and this iframe.
+            if (event.origin !== TRANSPOSER_ORIGIN) return;
+            if (!frame || event.source !== frame.contentWindow) return;
+
+            const message = event.data;
+            if (!message || typeof message !== 'object') return;
+
+            if (message.type === 'folkwiki:ready') {
+                this.transposerReady = true;
+                this.sendContourToIframe();
+                return;
+            }
+
+            if (message.requestId !== this.transposerRequestId) return;
+
+            if (
+                message.type === 'folkwiki:results' &&
+                Array.isArray(message.results)
+            ) {
+                this.externalResults = message.results;
+                this.externalSearchError = '';
+                return;
+            }
+
+            if (message.type === 'folkwiki:error') {
+                this.externalSearchError =
+                    message.error || 'Abctransposer search failed';
+            }
+        },
+
+        sendContourToIframe() {
+            if (!this.transposerReady) return;
+            if (this.transposerRequestId) return;
+            if (typeof this.lastContour !== 'string' || !this.lastContour) return;
+
+            const frame = this.$refs.transposerFrame;
+            if (!frame || !frame.contentWindow) return;
+
+            this.transposerRequestId =
+                `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+            frame.contentWindow.postMessage(
+                {
+                    type: 'folkwiki:search',
+                    requestId: this.transposerRequestId,
+                    contour: this.lastContour,
+                },
+                TRANSPOSER_ORIGIN,
+            );
+        },
+    },
 };
 </script>
 
@@ -94,5 +273,21 @@ export default {
 .contour-debug pre {
     white-space: pre-wrap;
     margin-bottom: 0;
+}
+
+.external-results {
+    margin-top: 2rem;
+}
+
+.external-error {
+    color: #b00020;
+}
+
+.hidden-search-frame {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    left: -10000px;
+    border: 0;
 }
 </style>

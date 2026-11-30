@@ -2,7 +2,7 @@
 <template>
     <a
         class="result-link"
-        :href="asturTradUrl || null"
+        :href="resultHref || null"
         target="_blank"
         rel="noopener noreferrer"
     >
@@ -87,6 +87,11 @@ export default {
             type: Number,
             default: null,
             required: false
+        },
+        resultUrl: {
+            type: String,
+            default: null,
+            required: false
         }
     },
 
@@ -103,6 +108,10 @@ export default {
             }
 
             return tuneUrl(String(tuneID));
+        },
+
+        resultHref() {
+            return this.resultUrl || this.asturTradUrl;
         },
 
         descriptor: function () {

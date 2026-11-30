@@ -53,9 +53,10 @@
   declared voice is used. <code>K:none</code> is treated as <code>K:C</code>.
   If the melody is outside MIDI 48–95, it is shifted by octaves where possible.
   Chords are represented by their highest note. Broken rhythm can also follow
-  rests. Tunes with fewer than four detected measures are skipped. Tunes
-  without an <code>I:</code> field are also skipped. The value from
-  <code>I:</code> is used as the key for the tune entry.
+  rests. Repeats are expanded before processing. Tunes with fewer than four
+  detected measures are skipped. Tunes without an <code>I:</code> field are
+  also skipped. The value from <code>I:</code> is used as the key for the tune
+  entry.
 </div>
 
 <label for="abcFiles">ABC file(s)</label>
@@ -368,6 +369,127 @@ function extractMusicBody(block) {
   return cleanMusicLines(selectedLines);
 }
 
+/*
+ * Expands simple ABC repeats and the common first/second-ending form:
+ * |: ... :|
+ * |: ... |1 ... :|2 ...
+ *
+ * Repeated music is written out before note parsing, so every performed
+ * occurrence contributes to the contour. I: fields and JSON references
+ * are not modified.
+ */
+function expandABCRepeats(music, title = "Tune") {
+  const barPattern =
+    /::|:\|[ \t]*[12]?|\|:[ \t]*[12]?|\|[ \t]*[12]?|\[\||\|\]|\|\|/g;
+
+  let expanded = music;
+  const maxPasses = 100;
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const markers = [];
+    let match;
+
+    barPattern.lastIndex = 0;
+    while ((match = barPattern.exec(expanded)) !== null) {
+      markers.push({
+        text: match[0],
+        start: match.index,
+        end: barPattern.lastIndex
+      });
+    }
+
+    const openIndex = markers.findIndex(marker =>
+      /^\|:[ \t]*[12]?$/.test(marker.text)
+    );
+
+    if (openIndex < 0) return expanded;
+
+    let closeIndex = -1;
+    for (let i = openIndex + 1; i < markers.length; i++) {
+      if (/^:\|(?:[ \t]*[12])?$/.test(markers[i].text)) {
+        closeIndex = i;
+        break;
+      }
+    }
+
+    // An unmatched repeat start repeats through the end of the tune.
+    const open = markers[openIndex];
+
+    if (closeIndex < 0) {
+      const section = expanded.slice(open.end);
+      expanded =
+        expanded.slice(0, open.start) +
+        section + "|" + section;
+      continue;
+    }
+
+    const close = markers[closeIndex];
+
+    // Look for the standard first-ending marker and a :|2 second-ending
+    // marker inside the repeat.
+    let firstEndingIndex = -1;
+    let secondEndingCloseIndex = -1;
+
+    for (let i = openIndex + 1; i < closeIndex; i++) {
+      if (/^\|[ \t]*1$/.test(markers[i].text)) {
+        firstEndingIndex = i;
+        break;
+      }
+    }
+
+    if (firstEndingIndex >= 0) {
+      for (let i = firstEndingIndex + 1; i <= closeIndex; i++) {
+        if (/^:\|[ \t]*2$/.test(markers[i].text)) {
+          secondEndingCloseIndex = i;
+          break;
+        }
+      }
+    }
+
+    if (firstEndingIndex >= 0 && secondEndingCloseIndex >= 0) {
+      const firstEndingMarker = markers[firstEndingIndex];
+      const secondEndingMarker = markers[secondEndingCloseIndex];
+
+      const common = expanded.slice(open.end, firstEndingMarker.start);
+      const firstEnding = expanded.slice(
+        firstEndingMarker.end,
+        secondEndingMarker.start
+      );
+
+      const nextMarker = markers[secondEndingCloseIndex + 1];
+      const secondEnding = expanded.slice(
+        secondEndingMarker.end,
+        nextMarker ? nextMarker.start : expanded.length
+      );
+
+      const suffix = nextMarker
+        ? expanded.slice(nextMarker.start)
+        : "";
+
+      expanded =
+        expanded.slice(0, open.start) +
+        common + "|" +
+        firstEnding + "|" +
+        common + "|" +
+        secondEnding +
+        suffix;
+
+      continue;
+    }
+
+    const section = expanded.slice(open.end, close.start);
+    const suffix = expanded.slice(close.end);
+
+    expanded =
+      expanded.slice(0, open.start) +
+      section + "|" +
+      section + "|" +
+      suffix;
+  }
+
+  throw new Error(`${title}: could not fully expand ABC repeats.`);
+}
+
 function parseNoteToken(token) {
   const match = token.match(
     /^(\^{1,2}|_{1,2}|=)?([A-Ga-g])([,']*)(\d+)?(\/+\d*)?-?$/
@@ -659,7 +781,7 @@ function parseTune(block) {
   let lastRhythmItem = null;
 
   const events = [];
-  const body = extractMusicBody(block);
+  const body = expandABCRepeats(extractMusicBody(block), title);
 
   const tokenPattern =
     /\[K:[^\]]+\]|\[L:[^\]]+\]|\[M:[^\]]+\]|\[[^\]]*\]\d*(?:\/+\d*)?-?|\|:|:\||:\|:|\|\]|\[\||\|\||\||\(\d+(?::\d+(?::\d+)?)?|[<>]+|(?:\^{1,2}|_{1,2}|=)?[A-Ga-g][,']*(?:\d+)?(?:\/+\d*)?-?|[zxZX]\d*(?:\/+\d*)?/g;
@@ -883,7 +1005,7 @@ function parseTune(block) {
 }
 
 function countTuneMeasures(block) {
-  let body = extractMusicBody(block);
+  let body = expandABCRepeats(extractMusicBody(block));
   body = body.replace(/\[(?:K|M|L):[^\]]*\]/gi, " ");
 
   const measures = body.split(/::|:\|:|\|:|:\||\|\]|\[\||\|\||\|/);

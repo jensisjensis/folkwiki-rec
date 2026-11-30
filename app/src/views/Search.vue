@@ -86,6 +86,7 @@ export default {
             textQuery: '',
             offlineButton: true,
             indexLoaded: store.state.indexLoaded,
+            contourQueryStarted: false,
 
             icons: {
                 magnify: mdiMagnify,
@@ -98,19 +99,69 @@ export default {
     created: function () {
         eventBus.$emit('parentViewActivated');
 
-        if (!this.indexLoaded) {
-            eventBus.$on('indexLoaded', () => {
-                this.indexLoaded = true;
-            });
+        if (this.indexLoaded) {
+            this.runUrlContourQuery();
+        } else {
+            eventBus.$on('indexLoaded', this.onIndexLoaded);
         }
 
-        eventBus.$on('searchError', (errorMsg) => {
-            this.snackbar = true;
-            this.snackbarText = errorMsg || 'An error occurred';
-        });
+        eventBus.$on('searchError', this.onSearchError);
+    },
+
+    beforeDestroy: function () {
+        eventBus.$off('indexLoaded', this.onIndexLoaded);
+        eventBus.$off('searchError', this.onSearchError);
     },
 
     methods: {
+        onIndexLoaded() {
+            this.indexLoaded = true;
+            this.runUrlContourQuery();
+        },
+
+        onSearchError(errorMsg) {
+            this.snackbar = true;
+            this.snackbarText = errorMsg || 'An error occurred';
+        },
+
+        async runUrlContourQuery() {
+            if (!this.indexLoaded || this.contourQueryStarted) {
+                return;
+            }
+
+            const routeContour =
+                this.$route &&
+                this.$route.query &&
+                this.$route.query.contour;
+
+            const urlContour = new URLSearchParams(window.location.search)
+                .get('contour');
+
+            const contourValue = Array.isArray(routeContour)
+                ? routeContour[0]
+                : routeContour;
+
+            const contour = String(contourValue || urlContour || '').trim();
+
+            if (!contour) {
+                return;
+            }
+
+            this.contourQueryStarted = true;
+
+            try {
+                const results = await ffBackend.runTranscriptionQuery(contour);
+                store.state.lastResults = results;
+                this.$router.push({ name: 'results' });
+                eventBus.$emit('childViewActivated');
+            } catch (error) {
+                console.error(error);
+                this.snackbar = true;
+                this.snackbarText =
+                    error.message || 'The contour search failed';
+            }
+        },
+
         nameQuery() {
             if (this.textQuery.length < 2) {
                 this.snackbar = true;

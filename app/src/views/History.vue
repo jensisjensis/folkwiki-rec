@@ -25,6 +25,8 @@ import HistoryRow from '@/components/HistoryRow';
 import utils from '@/js/utils';
 import { tuneUrl } from '@/js/tuneUrl';
 
+const TRANSPOSER_ORIGIN = 'https://www.abctransposer.de';
+
 export default {
     name: 'HistoryView',
 
@@ -50,25 +52,17 @@ export default {
             this.historyRowsProps = this.historyItems.map((historyItem) => {
                 const result = historyItem.result || {};
                 const setting = result.setting || {};
-
-                const settingID = result.settingID != null && result.settingID !== ''
-                    ? result.settingID
-                    : setting.tune_id;
-
-                const url = settingID != null && settingID !== ''
-                    ? tuneUrl(String(settingID))
-                    : null;
+                const url = this.getHistoryUrl(result, setting);
 
                 if (!url) {
                     console.warn('[History: keine URL erzeugt]', {
-                        settingID,
                         setting,
-                        result
+                        result,
                     });
                 }
 
                 return {
-                    name: utils.parseDisplayableName(result.displayName),
+                    name: utils.parseDisplayableName(result.displayName || ''),
                     aliases: (result.aliases || []).map(alias =>
                         utils.parseDisplayableName(alias)
                     ),
@@ -80,7 +74,53 @@ export default {
         });
     },
 
-    methods: {}
+    methods: {
+        getHistoryUrl(result, setting) {
+            // Abctransposer-Einträge: Link mit Tunebook und Tune-/Set-Index.
+            if (setting.tunebook) {
+                const params = new URLSearchParams();
+                params.set('tunebook', setting.tunebook);
+
+                if (setting.group) {
+                    params.set('set', setting.group);
+
+                    if (
+                        setting.settuneindex !== undefined &&
+                        setting.settuneindex !== null
+                    ) {
+                        params.set('settuneindex', setting.settuneindex);
+                    }
+
+                    return `${TRANSPOSER_ORIGIN}/index.php?${params.toString()}`;
+                }
+
+                if (
+                    setting.index !== undefined &&
+                    setting.index !== null
+                ) {
+                    params.set('tune', setting.index);
+                    return `${TRANSPOSER_ORIGIN}/index.php?${params.toString()}`;
+                }
+
+                console.warn(
+                    '[History: Abctransposer-Eintrag ohne Tune- oder Set-Index]',
+                    setting
+                );
+
+                return null;
+            }
+
+            // Folkwiki-Einträge: bisherige URL-Logik beibehalten.
+            const settingID =
+                result.settingID != null && result.settingID !== ''
+                    ? result.settingID
+                    : setting.tune_id;
+
+            return settingID != null && settingID !== ''
+                ? tuneUrl(String(settingID))
+                : null;
+        },
+    },
 };
 </script>
 
