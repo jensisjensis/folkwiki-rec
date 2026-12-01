@@ -69,7 +69,17 @@ import ffBackend from '@/services/backend';
 import audioService from '@/services/audio';
 import store from '@/services/store';
 import eventBus from '@/eventBus';
-import { mdiMagnify, mdiTimerOutline, mdiTimerOffOutline } from '@mdi/js';
+import {
+    mdiMagnify,
+    mdiTimerOutline,
+    mdiTimerOffOutline,
+} from '@mdi/js';
+
+// Origins, die Folkwiki als Parent dieser eingebetteten Suche akzeptiert.
+// Falls du lokal testest, ergänze hier die genaue Origin der Parent-Seite.
+const ALLOWED_PARENT_ORIGINS = [
+    'https://www.abctransposer.de',
+];
 
 export default {
     name: 'SearchView',
@@ -78,7 +88,7 @@ export default {
         RecorderButton,
     },
 
-    data: function () {
+    data() {
         return {
             snackbar: null,
             snackbarText: null,
@@ -87,6 +97,7 @@ export default {
             offlineButton: true,
             indexLoaded: store.state.indexLoaded,
             contourQueryStarted: false,
+            pendingAbctransposerMessages: [],
 
             icons: {
                 magnify: mdiMagnify,
@@ -96,8 +107,16 @@ export default {
         };
     },
 
-    created: function () {
+    created() {
         eventBus.$emit('parentViewActivated');
+
+        // Den Listener registrieren, bevor das Ready-Signal gesendet wird.
+        window.addEventListener(
+            'message',
+            this.handleAbctransposerMessage,
+        );
+
+        eventBus.$on('searchError', this.onSearchError);
 
         if (this.indexLoaded) {
             this.runUrlContourQuery();
@@ -105,10 +124,26 @@ export default {
             eventBus.$on('indexLoaded', this.onIndexLoaded);
         }
 
-        eventBus.$on('searchError', this.onSearchError);
+        // Dem einbettenden Abctransposer mitteilen, dass Folkwiki
+        // Nachrichten für die Kontursuche entgegennehmen kann.
+        if (window.parent !== window) {
+            ALLOWED_PARENT_ORIGINS.forEach((origin) => {
+                window.parent.postMessage(
+                    {
+                        type: 'folkwiki:ready-for-abctransposer-search',
+                    },
+                    origin,
+                );
+            });
+        }
     },
 
-    beforeDestroy: function () {
+    beforeDestroy() {
+        window.removeEventListener(
+            'message',
+            this.handleAbctransposerMessage,
+        );
+
         eventBus.$off('indexLoaded', this.onIndexLoaded);
         eventBus.$off('searchError', this.onSearchError);
     },
@@ -116,12 +151,145 @@ export default {
     methods: {
         onIndexLoaded() {
             this.indexLoaded = true;
+            eventBus.$off('indexLoaded', this.onIndexLoaded);
+
+            // Anfragen abarbeiten, die vor dem Laden des Suchindex ankamen.
+            const pendingMessages =
+                this.pendingAbctransposerMessages.slice();
+
+            this.pendingAbctransposerMessages = [];
+
+            pendingMessages.forEach((request) => {
+                this.runAbctransposerContourQuery(request);
+            });
+
+            // Die bestehende URL-basierte Suche beibehalten.
             this.runUrlContourQuery();
         },
 
         onSearchError(errorMsg) {
             this.snackbar = true;
             this.snackbarText = errorMsg || 'An error occurred';
+        },
+
+        handleAbctransposerMessage(event) {
+            if (!ALLOWED_PARENT_ORIGINS.includes(event.origin)) {
+                return;
+            }
+
+            // Nur Nachrichten des einbettenden Fensters akzeptieren.
+            if (event.source !== window.parent) {
+                return;
+            }
+
+            const message = event.data;
+
+            if (!message || typeof message !== 'object') {
+                return;
+            }
+
+            if (message.type !== 'abctransposer:search') {
+                return;
+            }
+
+            if (
+                typeof message.requestId !== 'string' ||
+                !message.requestId
+            ) {
+                console.warn(
+                    '[Abctransposer iframe] search request has no requestId',
+                    message,
+                );
+                return;
+            }
+
+            if (
+                typeof message.contour !== 'string' ||
+                !message.contour.trim()
+            ) {
+                console.warn(
+                    '[Abctransposer iframe] search request has no contour',
+                    message,
+                );
+                return;
+            }
+
+            const request = {
+                requestId: message.requestId,
+                contour: message.contour.trim(),
+                origin: event.origin,
+            };
+
+            console.log(
+                '[Abctransposer iframe] contour search request received:',
+                {
+                    requestId: request.requestId,
+                    contourLength: request.contour.length,
+                    indexLoaded: this.indexLoaded,
+                },
+            );
+
+            if (!this.indexLoaded) {
+                this.pendingAbctransposerMessages.push(request);
+
+                console.log(
+                    '[Abctransposer iframe] request queued until index is loaded',
+                    request.requestId,
+                );
+
+                return;
+            }
+
+            this.runAbctransposerContourQuery(request);
+        },
+
+        async runAbctransposerContourQuery(request) {
+            try {
+                const results = await ffBackend.runTranscriptionQuery(
+                    request.contour,
+                );
+
+                console.log(
+                    '[Abctransposer iframe] contour search completed:',
+                    {
+                        requestId: request.requestId,
+                        resultCount: Array.isArray(results)
+                            ? results.length
+                            : 0,
+                    },
+                );
+
+                window.parent.postMessage(
+                    {
+                        type: 'abctransposer:results',
+                        requestId: request.requestId,
+                        results,
+                    },
+                    request.origin,
+                );
+            } catch (error) {
+                const errorMessage =
+                    error && error.message
+                        ? error.message
+                        : 'Folkwiki contour search failed';
+
+                console.error(
+                    '[Abctransposer iframe] contour search failed:',
+                    {
+                        requestId: request.requestId,
+                        error: errorMessage,
+                    },
+                );
+
+                window.parent.postMessage(
+                    {
+                        type: 'abctransposer:error',
+                        requestId: request.requestId,
+                        error: errorMessage,
+                    },
+                    request.origin,
+                );
+            }
         },
 
         async runUrlContourQuery() {
@@ -141,7 +309,9 @@ export default {
                 ? routeContour[0]
                 : routeContour;
 
-            const contour = String(contourValue || urlContour || '').trim();
+            const contour = String(
+                contourValue || urlContour || '',
+            ).trim();
 
             if (!contour) {
                 return;
@@ -150,7 +320,10 @@ export default {
             this.contourQueryStarted = true;
 
             try {
-                const results = await ffBackend.runTranscriptionQuery(contour);
+                const results = await ffBackend.runTranscriptionQuery(
+                    contour,
+                );
+
                 store.state.lastResults = results;
                 this.$router.push({ name: 'results' });
                 eventBus.$emit('childViewActivated');
@@ -184,14 +357,21 @@ export default {
             store.userSettings.advancedMode = mode;
         },
 
-        async audioFileChanged(e) {
+        async audioFileChanged(event) {
             try {
                 store.setSearchState(store.searchStates.WORKING);
 
                 console.time('file-upload');
-                const file = e.target.files[0];
+                const file = event.target.files[0];
+
+                if (!file) {
+                    return;
+                }
+
                 const url = URL.createObjectURL(file);
-                const audioData = await audioService.urlToTimeDomainData(url);
+                const audioData =
+                    await audioService.urlToTimeDomainData(url);
+
                 console.timeEnd('file-upload');
 
                 console.time('feed-pcm-signal');
@@ -199,8 +379,8 @@ export default {
                 console.timeEnd('feed-pcm-signal');
 
                 await ffBackend.submitFilledBuffer();
-            } catch (e) {
-                console.error(e);
+            } catch (error) {
+                console.error(error);
             } finally {
                 store.setSearchState(store.searchStates.READY);
             }
