@@ -51,6 +51,38 @@
                     />
                 </v-list>
             </section>
+
+            <section
+                v-if="spillefolkResults.length || spillefolkSearchError"
+                class="external-results"
+            >
+                <h2 class="my-2">
+                    Additional matches from Spillefolk
+                </h2>
+
+                <p
+                    v-if="spillefolkSearchError"
+                    class="external-error"
+                >
+                    {{ spillefolkSearchError }}
+                </p>
+
+                <v-list
+                    v-if="spillefolkResults.length"
+                    class="resultsTable"
+                >
+                    <ResultRow
+                        v-for="(result, index) in spillefolkResults"
+                        :key="getResultKey(result, `spillefolk-${index}`)"
+                        :setting="getSpillefolkDisplaySetting(result)"
+                        :display-name="result.display_name || result.displayName || ''"
+                        :aliases="result.aliases || []"
+                        :setting-i-d="getSpillefolkDisplaySettingID(result)"
+                        :score="result.score"
+                        :result-url="getSpillefolkUrl(result)"
+                    />
+                </v-list>
+            </section>
         </v-container>
 
         <v-container v-else>
@@ -101,6 +133,38 @@
                     />
                 </v-list>
             </section>
+
+            <section
+                v-if="spillefolkResults.length || spillefolkSearchError"
+                class="external-results"
+            >
+                <h2 class="my-2">
+                    Additional matches from Spillefolk
+                </h2>
+
+                <p
+                    v-if="spillefolkSearchError"
+                    class="external-error"
+                >
+                    {{ spillefolkSearchError }}
+                </p>
+
+                <v-list
+                    v-if="spillefolkResults.length"
+                    class="resultsTable"
+                >
+                    <ResultRow
+                        v-for="(result, index) in spillefolkResults"
+                        :key="getResultKey(result, `spillefolk-${index}`)"
+                        :setting="getSpillefolkDisplaySetting(result)"
+                        :display-name="result.display_name || result.displayName || ''"
+                        :aliases="result.aliases || []"
+                        :setting-i-d="getSpillefolkDisplaySettingID(result)"
+                        :score="result.score"
+                        :result-url="getSpillefolkUrl(result)"
+                    />
+                </v-list>
+            </section>
         </v-container>
 
         <iframe
@@ -108,6 +172,16 @@
             ref="transposerFrame"
             title="Abctransposer contour search"
             src="https://www.abctransposer.de/mic.html"
+            class="hidden-search-frame"
+            tabindex="-1"
+            aria-hidden="true"
+        />
+
+        <iframe
+            v-if="!isEmbedded"
+            ref="spillefolkFrame"
+            title="Spillefolk contour search"
+            src="https://jensisjensis.github.io/spillefolk-rec/"
             class="hidden-search-frame"
             tabindex="-1"
             aria-hidden="true"
@@ -121,6 +195,9 @@ import store from '@/services/store';
 import { tuneUrl } from '@/js/tuneUrl';
 
 const TRANSPOSER_ORIGIN = 'https://www.abctransposer.de';
+const GITHUB_PAGES_ORIGIN = 'https://jensisjensis.github.io';
+const SPILLEFOLK_TUNE_URL =
+    'https://www.spillefolk.dk/nodesamling/visnode.php';
 
 export default {
     name: 'SearchesView',
@@ -134,17 +211,21 @@ export default {
             lastResults: store.state.lastResults || [],
             lastContour: store.state.lastContour,
 
-            // If Folkwiki is embedded, send results to its parent instead
-            // of creating another Abctransposer iframe.
+            // If Folkwiki is embedded, do not create nested external iframes.
             isEmbedded: window.parent !== window,
 
+            // Existing Abctransposer search state.
             externalResults: [],
             externalSearchError: '',
-
             transposerReady: false,
             transposerRequestId: null,
-
             folkwikiResultsReady: false,
+
+            // Separate Spillefolk search state.
+            spillefolkResults: [],
+            spillefolkSearchError: '',
+            spillefolkReady: false,
+            spillefolkRequestId: null,
         };
     },
 
@@ -162,14 +243,21 @@ export default {
     },
 
     created() {
-        // Listen for messages from the Abctransposer iframe when Folkwiki
-        // is opened directly.
-        window.addEventListener('message', this.handleTransposerMessage);
+        // Existing Abctransposer iframe communication.
+        window.addEventListener(
+            'message',
+            this.handleTransposerMessage,
+        );
+
+        // Separate listener for the Spillefolk iframe.
+        window.addEventListener(
+            'message',
+            this.handleSpillefolkMessage,
+        );
     },
 
     mounted() {
-        // If Folkwiki is the child iframe, send its current results to
-        // the Abctransposer parent once this Results view is mounted.
+        // If Folkwiki is embedded, send its current results to the parent.
         this.sendFolkwikiResultsToParent();
     },
 
@@ -177,6 +265,11 @@ export default {
         window.removeEventListener(
             'message',
             this.handleTransposerMessage,
+        );
+
+        window.removeEventListener(
+            'message',
+            this.handleSpillefolkMessage,
         );
     },
 
@@ -231,6 +324,85 @@ export default {
             }
 
             return `${TRANSPOSER_ORIGIN}/index.php?${params.toString()}`;
+        },
+
+        getSpillefolkUrl(result) {
+            if (!result || typeof result !== 'object') {
+                return null;
+            }
+
+            const setting = result.setting || {};
+            const directUrl =
+                result.url ||
+                result.externalUrl ||
+                result.external_url ||
+                setting.url;
+
+            // A complete URL supplied by the result takes precedence.
+            if (typeof directUrl === 'string' && directUrl.trim()) {
+                try {
+                    const parsedUrl = new URL(directUrl);
+
+                    if (
+                        parsedUrl.protocol === 'https:' ||
+                        parsedUrl.protocol === 'http:'
+                    ) {
+                        return parsedUrl.href;
+                    }
+                } catch (error) {
+                    // Ignore invalid or relative URLs and try the ID fallback.
+                }
+            }
+
+            // Spillefolk IDs are source-specific; never send them through
+            // Folkwiki's tuneUrl() fallback.
+            const settingID =
+                result.settingID !== undefined && result.settingID !== null
+                    ? result.settingID
+                    : result.setting_id !== undefined &&
+                      result.setting_id !== null
+                        ? result.setting_id
+                        : setting.settingID !== undefined &&
+                          setting.settingID !== null
+                            ? setting.settingID
+                            : setting.setting_id !== undefined &&
+                              setting.setting_id !== null
+                                ? setting.setting_id
+                                : setting.tune_id;
+
+            if (
+                settingID === undefined ||
+                settingID === null ||
+                String(settingID).trim() === ''
+            ) {
+                return null;
+            }
+
+            return `${SPILLEFOLK_TUNE_URL}?key=${encodeURIComponent(
+                String(settingID),
+            )}`;
+        },
+
+        getSpillefolkDisplaySetting(result) {
+            const setting = {
+                ...((result && result.setting) || {}),
+            };
+
+            // ResultRow otherwise falls back to Folkwiki's tuneUrl(setting.tune_id).
+            // Remove that fallback if this Spillefolk result has no resolvable URL.
+            if (!this.getSpillefolkUrl(result)) {
+                delete setting.tune_id;
+            }
+
+            return setting;
+        },
+
+        getSpillefolkDisplaySettingID(result) {
+            // Do not let ResultRow interpret an unknown Spillefolk ID as
+            // a Folkwiki setting ID.
+            return this.getSpillefolkUrl(result)
+                ? this.getSettingID(result)
+                : null;
         },
 
         getResultsPayload() {
@@ -312,6 +484,43 @@ export default {
             }
         },
 
+        handleSpillefolkMessage(event) {
+            const frame = this.$refs.spillefolkFrame;
+
+            // Both GitHub Pages apps share an origin, so verify the exact
+            // iframe source as well as the origin.
+            if (event.origin !== GITHUB_PAGES_ORIGIN) return;
+            if (!frame || event.source !== frame.contentWindow) return;
+
+            const message = event.data;
+            if (!message || typeof message !== 'object') return;
+
+            if (
+                message.type ===
+                'folkwiki:ready-for-abctransposer-search'
+            ) {
+                this.spillefolkReady = true;
+                this.sendContourToSpillefolk();
+                return;
+            }
+
+            if (message.requestId !== this.spillefolkRequestId) return;
+
+            if (
+                message.type === 'abctransposer:results' &&
+                Array.isArray(message.results)
+            ) {
+                this.spillefolkResults = message.results;
+                this.spillefolkSearchError = '';
+                return;
+            }
+
+            if (message.type === 'abctransposer:error') {
+                this.spillefolkSearchError =
+                    message.error || 'Spillefolk search failed';
+            }
+        },
+
         sendFolkwikiResultsToIframe() {
             const frame = this.$refs.transposerFrame;
 
@@ -363,6 +572,33 @@ export default {
                 TRANSPOSER_ORIGIN,
             );
         },
+
+        sendContourToSpillefolk() {
+            if (!this.spillefolkReady) return;
+            if (this.spillefolkRequestId) return;
+
+            if (
+                typeof this.lastContour !== 'string' ||
+                !this.lastContour.trim()
+            ) {
+                return;
+            }
+
+            const frame = this.$refs.spillefolkFrame;
+            if (!frame || !frame.contentWindow) return;
+
+            this.spillefolkRequestId =
+                `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+            frame.contentWindow.postMessage(
+                {
+                    type: 'abctransposer:search',
+                    requestId: this.spillefolkRequestId,
+                    contour: this.lastContour.trim(),
+                },
+                GITHUB_PAGES_ORIGIN,
+            );
+        },
     },
 };
 </script>
@@ -405,4 +641,3 @@ export default {
     border: 0;
 }
 </style>
- 
