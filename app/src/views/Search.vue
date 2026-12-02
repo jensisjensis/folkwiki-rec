@@ -76,9 +76,11 @@ import {
 } from '@mdi/js';
 
 // Origins, die Folkwiki als Parent dieser eingebetteten Suche akzeptiert.
+// Die GitHub-Pages-Origin wird auch von spillefolk-rec verwendet.
 // Falls du lokal testest, ergänze hier die genaue Origin der Parent-Seite.
 const ALLOWED_PARENT_ORIGINS = [
     'https://www.abctransposer.de',
+    'https://jensisjensis.github.io',
 ];
 
 export default {
@@ -124,8 +126,8 @@ export default {
             eventBus.$on('indexLoaded', this.onIndexLoaded);
         }
 
-        // Dem einbettenden Abctransposer mitteilen, dass Folkwiki
-        // Nachrichten für die Kontursuche entgegennehmen kann.
+        // Dem einbettenden Parent mitteilen, dass Folkwiki Nachrichten für
+        // die Kontursuche entgegennehmen kann.
         if (window.parent !== window) {
             ALLOWED_PARENT_ORIGINS.forEach((origin) => {
                 window.parent.postMessage(
@@ -197,7 +199,7 @@ export default {
                 !message.requestId
             ) {
                 console.warn(
-                    '[Abctransposer iframe] search request has no requestId',
+                    '[Contour-search iframe] search request has no requestId',
                     message,
                 );
                 return;
@@ -208,7 +210,7 @@ export default {
                 !message.contour.trim()
             ) {
                 console.warn(
-                    '[Abctransposer iframe] search request has no contour',
+                    '[Contour-search iframe] search request has no contour',
                     message,
                 );
                 return;
@@ -221,7 +223,7 @@ export default {
             };
 
             console.log(
-                '[Abctransposer iframe] contour search request received:',
+                '[Contour-search iframe] contour search request received:',
                 {
                     requestId: request.requestId,
                     contourLength: request.contour.length,
@@ -233,7 +235,7 @@ export default {
                 this.pendingAbctransposerMessages.push(request);
 
                 console.log(
-                    '[Abctransposer iframe] request queued until index is loaded',
+                    '[Contour-search iframe] request queued until index is loaded',
                     request.requestId,
                 );
 
@@ -250,7 +252,7 @@ export default {
                 );
 
                 console.log(
-                    '[Abctransposer iframe] contour search completed:',
+                    '[Contour-search iframe] contour search completed:',
                     {
                         requestId: request.requestId,
                         resultCount: Array.isArray(results)
@@ -274,7 +276,7 @@ export default {
                         : 'Folkwiki contour search failed';
 
                 console.error(
-                    '[Abctransposer iframe] contour search failed:',
+                    '[Contour-search iframe] contour search failed:',
                     {
                         requestId: request.requestId,
                         error: errorMessage,
@@ -413,4 +415,3 @@ export default {
     flex-grow: 0;
 }
 </style>
- 
