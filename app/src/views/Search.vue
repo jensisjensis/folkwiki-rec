@@ -151,6 +151,19 @@ export default {
     },
 
     methods: {
+        normalizeResults(results, context) {
+            if (Array.isArray(results)) {
+                return results;
+            }
+
+            console.error(
+                `[Folkwiki] Backend lieferte kein Ergebnis-Array (${context}):`,
+                results,
+            );
+
+            return [];
+        },
+
         onIndexLoaded() {
             this.indexLoaded = true;
             eventBus.$off('indexLoaded', this.onIndexLoaded);
@@ -247,17 +260,19 @@ export default {
 
         async runAbctransposerContourQuery(request) {
             try {
-                const results = await ffBackend.runTranscriptionQuery(
+                const rawResults = await ffBackend.runTranscriptionQuery(
                     request.contour,
+                );
+                const results = this.normalizeResults(
+                    rawResults,
+                    'iframe-Kontursuche',
                 );
 
                 console.log(
                     '[Contour-search iframe] contour search completed:',
                     {
                         requestId: request.requestId,
-                        resultCount: Array.isArray(results)
-                            ? results.length
-                            : 0,
+                        resultCount: results.length,
                     },
                 );
 
@@ -322,8 +337,12 @@ export default {
             this.contourQueryStarted = true;
 
             try {
-                const results = await ffBackend.runTranscriptionQuery(
+                const rawResults = await ffBackend.runTranscriptionQuery(
                     contour,
+                );
+                const results = this.normalizeResults(
+                    rawResults,
+                    'URL-Kontursuche',
                 );
 
                 store.state.lastResults = results;
@@ -333,22 +352,39 @@ export default {
                 console.error(error);
                 this.snackbar = true;
                 this.snackbarText =
-                    error.message || 'The contour search failed';
+                    error && error.message
+                        ? error.message
+                        : 'The contour search failed';
             }
         },
 
-        nameQuery() {
-            if (this.textQuery.length < 2) {
+        async nameQuery() {
+            const query = String(this.textQuery || '').trim();
+
+            if (query.length < 2) {
                 this.snackbar = true;
                 this.snackbarText = 'The search query is too short';
                 return;
             }
 
-            ffBackend.runNameQuery(this.textQuery).then((results) => {
+            try {
+                const rawResults = await ffBackend.runNameQuery(query);
+                const results = this.normalizeResults(
+                    rawResults,
+                    'Namenssuche',
+                );
+
                 store.state.lastResults = results;
                 this.$router.push({ name: 'results' });
                 eventBus.$emit('childViewActivated');
-            });
+            } catch (error) {
+                console.error(error);
+                this.snackbar = true;
+                this.snackbarText =
+                    error && error.message
+                        ? error.message
+                        : 'The name search failed';
+            }
         },
 
         placeholderMethod() {
