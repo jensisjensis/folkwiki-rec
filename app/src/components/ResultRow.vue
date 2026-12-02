@@ -92,6 +92,11 @@ export default {
             type: String,
             default: null,
             required: false
+        },
+        source: {
+            type: String,
+            default: 'folkwiki',
+            required: false
         }
     },
 
@@ -175,7 +180,9 @@ export default {
                 settingID: this.resolvedSettingID,
                 setting: this.setting,
                 displayName: this.displayName,
-                aliases: this.aliases
+                aliases: this.aliases,
+                url: this.resultHref || '',
+                source: this.source
             }));
         }
     }
@@ -248,4 +255,3 @@ export default {
   background: inherit;
 }
 </style>
- 

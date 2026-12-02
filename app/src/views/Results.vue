@@ -80,6 +80,7 @@
                         :setting-i-d="getSpillefolkDisplaySettingID(result)"
                         :score="result.score"
                         :result-url="getSpillefolkUrl(result)"
+                        source="spillefolk"
                     />
                 </v-list>
             </section>
@@ -162,6 +163,7 @@
                         :setting-i-d="getSpillefolkDisplaySettingID(result)"
                         :score="result.score"
                         :result-url="getSpillefolkUrl(result)"
+                        source="spillefolk"
                     />
                 </v-list>
             </section>
