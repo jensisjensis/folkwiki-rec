@@ -76,6 +76,15 @@ export default {
 
     methods: {
         getHistoryUrl(result, setting) {
+            // Gespeicherte vollständige URL bevorzugen. Das ist wichtig für
+            // Ergebnisse aus anderen Quellen, etwa Spillefolk.
+            if (
+                typeof result.url === 'string' &&
+                result.url.trim()
+            ) {
+                return result.url.trim();
+            }
+
             // Abctransposer-Einträge: Link mit Tunebook und Tune-/Set-Index.
             if (setting.tunebook) {
                 const params = new URLSearchParams();
@@ -110,7 +119,7 @@ export default {
                 return null;
             }
 
-            // Folkwiki-Einträge: bisherige URL-Logik beibehalten.
+            // Folkwiki-Fallback für History-Einträge ohne gespeicherte URL.
             const settingID =
                 result.settingID != null && result.settingID !== ''
                     ? result.settingID
@@ -126,4 +135,3 @@ export default {
 
 <style scoped>
 </style>
- 
