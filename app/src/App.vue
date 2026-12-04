@@ -4,9 +4,6 @@
             v-model="drawer"
             app
         >
-            <!-- By the way the @click="0" thing adds the ripple animation.
-                  Guess otherwise vuetify thinks it's not clickable?
-                  The 0 is insignificant I just needed any valid javascript-->
             <v-list dense>
                 <router-link to="/">
                     <v-list-item @click="0">
@@ -23,7 +20,7 @@
                     </v-list-item>
                 </router-link>
 
-<router-link to="/results">
+                <router-link to="/results">
                     <v-list-item @click="0">
                         <v-list-item-action>
                             <v-icon medium>
@@ -53,7 +50,22 @@
                     </v-list-item>
                 </router-link>
 
-<router-link to="/help">
+                <router-link to="/allsearches">
+                    <v-list-item @click="0">
+                        <v-list-item-action>
+                            <v-icon medium>
+                                {{ icons.allSearches }}
+                            </v-icon>
+                        </v-list-item-action>
+                        <v-list-item-content>
+                            <v-list-item-title class="navBarEntry">
+                                All Searches
+                            </v-list-item-title>
+                        </v-list-item-content>
+                    </v-list-item>
+                </router-link>
+
+                <router-link to="/help">
                     <v-list-item @click="0">
                         <v-list-item-action>
                             <v-icon medium>
@@ -67,7 +79,6 @@
                         </v-list-item-content>
                     </v-list-item>
                 </router-link>
-
             </v-list>
         </v-navigation-drawer>
 
@@ -97,7 +108,6 @@
             >
                 {{ icons.close }}
             </v-icon>
-
         </v-app-bar>
 
         <v-main>
@@ -105,7 +115,6 @@
         </v-main>
     </v-app>
 </template>
-
 
 <script>
 import ffBackend from '@/services/backend.js';
@@ -119,6 +128,7 @@ import {
     mdiFormatListBulleted,
     mdiHelpCircleOutline,
     mdiHistory,
+    mdiMagnify,
     mdiMenu,
     mdiMicrophone,
     // mdiShareVariant,
@@ -127,6 +137,7 @@ import utils from '@/js/utils.js';
 
 export default {
     name: 'App',
+
     data: () => ({
         drawer: null,
         menu: null,
@@ -143,24 +154,20 @@ export default {
             formatListBulleted: mdiFormatListBulleted,
             help: mdiHelpCircleOutline,
             history: mdiHistory,
+            allSearches: mdiMagnify,
             menu: mdiMenu,
             microphone: mdiMicrophone,
             // shareVariant: mdiShareVariant,
         },
         isPWA: utils.checkStandalone(),
     }),
-    mounted: function () {
+
+    mounted() {
         initSetup().then();
 
-        // We cannot interrupt long running queries in WASM so we prevent the
-        //  user from navigating to different pages in the app whilst recording
-        //  or working. Otherwise they could navigate back to the search page
-        //  and trigger multiple concurrent requests to the worker backend.
-        //  This could happen accidentally on slow devices. Instead we nudge
-        //  the user towards sitting tight and waiting if it's taking a while
-        //  by having the nice gears animation and disabling the navigation
-        //  hamburger. As a fallback, the navigation hamburger becomes a cross
-        //  which refreshes the page in case recording / working hangs completely.
+        // We cannot interrupt long-running queries in WASM, so we prevent
+        // the user from navigating to different pages while recording or
+        // working. Otherwise, they could trigger concurrent requests.
         eventBus.$on('setSearchState', () => {
             if (store.isReady()) {
                 if (this.hamburgerState === this.hamburgerStates.cancel) {
@@ -171,25 +178,12 @@ export default {
             }
         });
 
-        // When clicking on a link in a table, which is
-        //  1.  Results table from audio query
-        //  2.  Results table from name query
-        //  3.  History of transcriptions / viewed tunes
-        //  we navigate the user to a new page, without them having used
-        //  the navbar directly. In these cases we smooth UX by having the
-        //  hamburger convert to a back arrow which returns to the previous
-        //  screen. For example when looking through tune results the user
-        //  wants to check if an entry is the right tune, and if not then
-        //  return to the results and try the next one down. This introduces
-        //  a hierarchy for which hamburger navigation on its own becomes
-        //  unintuitive and cumbersome.
+        // When a result row opens a child view, show a back arrow.
         eventBus.$on('childViewActivated', () => {
             this.hamburgerState = this.hamburgerStates.back;
         });
 
-        // Make sure hamburger is in the right state if we navigate back
-        //  from a child view WITHOUT pressing the back button in app
-        //  (e.g. physical back button on phone, alt + left shortcut on PC)
+        // Restore the menu icon when returning to a parent view.
         eventBus.$on('parentViewActivated', () => {
             this.hamburgerState = this.hamburgerStates.hamburger;
         });
@@ -198,12 +192,15 @@ export default {
             store.state.indexLoaded = true;
         });
     },
+
     methods: {
         hamburgerBack() {
             router.back();
         },
+
         hamburgerCancel() {
-            let result = window.confirm('Cancel this search?');
+            const result = window.confirm('Cancel this search?');
+
             if (result) {
                 window.location.reload(false);
             }
@@ -216,6 +213,7 @@ async function initSetup() {
         store.state.backendVersion = version;
         console.info('Loaded folkfriend backend version', version);
     });
+
     await ffBackend.setupTuneIndex();
 }
 </script>
@@ -229,8 +227,9 @@ h1 {
     color: var(--v-secondary-base);
 }
 
-html, body {
-    overscroll-behavior-y: contain;  
+html,
+body {
+    overscroll-behavior-y: contain;
 }
 
 .viewContainerWrapper {
