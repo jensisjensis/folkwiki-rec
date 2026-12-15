@@ -10,7 +10,7 @@
 
             <v-list class="resultsTable">
                 <ResultRow
-                    v-for="(result, index) in lastResults"
+                    v-for="(result, index) in displayedResults"
                     :key="getResultKey(result, `local-${index}`)"
                     :setting="result.setting || {}"
                     :display-name="result.display_name || result.displayName"
@@ -25,7 +25,8 @@
                 class="external-results"
             >
                 <h2 class="my-2">
-                    Additional matches from Abctransposer
+                    Additional matches from
+                    <span class="external-source-name">Abctransposer</span>
                 </h2>
 
                 <p
@@ -40,7 +41,7 @@
                     class="resultsTable"
                 >
                     <ResultRow
-                        v-for="(result, index) in externalResults"
+                        v-for="(result, index) in displayedExternalResults"
                         :key="getResultKey(result, `external-${index}`)"
                         :setting="result.setting || {}"
                         :display-name="result.display_name || result.displayName"
@@ -57,7 +58,8 @@
                 class="external-results"
             >
                 <h2 class="my-2">
-                    Additional matches from Spillefolk
+                    Additional matches from
+                    <span class="external-source-name">Spillefolk</span>
                 </h2>
 
                 <p
@@ -72,7 +74,7 @@
                     class="resultsTable"
                 >
                     <ResultRow
-                        v-for="(result, index) in spillefolkResults"
+                        v-for="(result, index) in displayedSpillefolkResults"
                         :key="getResultKey(result, `spillefolk-${index}`)"
                         :setting="getSpillefolkDisplaySetting(result)"
                         :display-name="result.display_name || result.displayName || ''"
@@ -108,7 +110,8 @@
                 class="external-results"
             >
                 <h2 class="my-2">
-                    Additional matches from Abctransposer
+                    Additional matches from
+                    <span class="external-source-name">Abctransposer</span>
                 </h2>
 
                 <p
@@ -123,7 +126,7 @@
                     class="resultsTable"
                 >
                     <ResultRow
-                        v-for="(result, index) in externalResults"
+                        v-for="(result, index) in displayedExternalResults"
                         :key="getResultKey(result, `external-${index}`)"
                         :setting="result.setting || {}"
                         :display-name="result.display_name || result.displayName"
@@ -140,7 +143,8 @@
                 class="external-results"
             >
                 <h2 class="my-2">
-                    Additional matches from Spillefolk
+                    Additional matches from
+                    <span class="external-source-name">Spillefolk</span>
                 </h2>
 
                 <p
@@ -155,7 +159,7 @@
                     class="resultsTable"
                 >
                     <ResultRow
-                        v-for="(result, index) in spillefolkResults"
+                        v-for="(result, index) in displayedSpillefolkResults"
                         :key="getResultKey(result, `spillefolk-${index}`)"
                         :setting="getSpillefolkDisplaySetting(result)"
                         :display-name="result.display_name || result.displayName || ''"
@@ -229,6 +233,20 @@ export default {
             spillefolkReady: false,
             spillefolkRequestId: null,
         };
+    },
+
+    computed: {
+        displayedResults() {
+            return this.lastResults.slice(0, 3);
+        },
+
+        displayedExternalResults() {
+            return this.externalResults.slice(0, 3);
+        },
+
+        displayedSpillefolkResults() {
+            return this.spillefolkResults.slice(0, 3);
+        },
     },
 
     watch: {
@@ -629,6 +647,10 @@ export default {
 
 .external-results {
     margin-top: 2rem;
+}
+
+.external-source-name {
+    color: #d4135b;
 }
 
 .external-error {
