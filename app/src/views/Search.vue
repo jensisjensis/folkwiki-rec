@@ -4,17 +4,29 @@
             Folkwiki - search by recording
         </router-link>
 
-        <RecorderButton
-            ref="recorderButton"
-            class="mx-auto my-xl-5 pt-5"
-            @clickFileUpload="$refs.fileUpload.click()"
-        />
+        <div
+            class="recorder-drop-zone"
+            :class="{ 'is-dragging': dragActive }"
+            @dragover.prevent="handleAudioDragOver"
+            @dragleave="handleAudioDragLeave"
+            @drop.prevent="handleAudioDrop"
+        >
+            <RecorderButton
+                ref="recorderButton"
+                class="mx-auto my-xl-5 pt-5"
+                @clickFileUpload="$refs.fileUpload.click()"
+            />
+
+            <p class="drop-hint">
+                or drag &amp; drop audio-file
+            </p>
+        </div>
 
         <input
             id="audio-upload"
             ref="fileUpload"
             type="file"
-            accept="audio/*"
+            accept="audio/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.wma,.aiff,.aif,.webm,.3gp"
             style="display: none"
             @change="audioFileChanged"
         >
@@ -100,6 +112,7 @@ export default {
             indexLoaded: store.state.indexLoaded,
             contourQueryStarted: false,
             pendingAbctransposerMessages: [],
+            dragActive: false,
 
             icons: {
                 magnify: mdiMagnify,
@@ -395,31 +408,122 @@ export default {
             store.userSettings.advancedMode = mode;
         },
 
+        handleAudioDragOver() {
+            this.dragActive = true;
+        },
+
+        handleAudioDragLeave(event) {
+            // Verhindert, dass der Drop-Hinweis beim Wechsel zwischen
+            // Elementen innerhalb des Drop-Bereichs kurz verschwindet.
+            const nextElement = event.relatedTarget;
+
+            if (
+                nextElement &&
+                event.currentTarget.contains(nextElement)
+            ) {
+                return;
+            }
+
+            this.dragActive = false;
+        },
+
+        async handleAudioDrop(event) {
+            this.dragActive = false;
+
+            const files =
+                event.dataTransfer &&
+                event.dataTransfer.files;
+
+            const file = files && files.length
+                ? files[0]
+                : null;
+
+            if (!file) {
+                return;
+            }
+
+            const audioExtensions =
+                /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|wma|aiff|aif|webm|3gp)$/i;
+
+            const isAudioFile =
+                (
+                    typeof file.type === 'string' &&
+                    file.type.startsWith('audio/')
+                ) ||
+                audioExtensions.test(file.name || '');
+
+            if (!isAudioFile) {
+                this.snackbar = true;
+                this.snackbarText =
+                    'Please drop an audio file, such as an MP3 or WAV.';
+                return;
+            }
+
+            await this.processAudioFile(file);
+        },
+
         async audioFileChanged(event) {
+            const file =
+                event.target &&
+                event.target.files &&
+                event.target.files[0];
+
+            // Ermöglicht, dieselbe Datei später erneut auszuwählen.
+            if (event.target) {
+                event.target.value = '';
+            }
+
+            if (!file) {
+                return;
+            }
+
+            await this.processAudioFile(file);
+        },
+
+        async processAudioFile(file) {
+            let audioUrl = null;
+
             try {
                 store.setSearchState(store.searchStates.WORKING);
 
                 console.time('file-upload');
-                const file = event.target.files[0];
 
-                if (!file) {
-                    return;
-                }
+                audioUrl = URL.createObjectURL(file);
 
-                const url = URL.createObjectURL(file);
                 const audioData =
-                    await audioService.urlToTimeDomainData(url);
+                    await audioService.urlToTimeDomainData(audioUrl);
 
                 console.timeEnd('file-upload');
 
                 console.time('feed-pcm-signal');
+
                 await ffBackend.feedEntirePCMSignal(audioData);
+
                 console.timeEnd('feed-pcm-signal');
 
                 await ffBackend.submitFilledBuffer();
+
+                // Bei deaktiviertem Advanced-Modus nur den
+                // bestbewerteten Treffer auf der Ergebnisseite zeigen.
+                if (
+                    !store.userSettings.advancedMode &&
+                    Array.isArray(store.state.lastResults)
+                ) {
+                    store.state.lastResults =
+                        store.state.lastResults.slice(0, 1);
+                }
             } catch (error) {
                 console.error(error);
+                this.snackbar = true;
+                this.snackbarText =
+                    error && error.message
+                        ? error.message
+                        : 'The audio file could not be processed.';
             } finally {
+                if (audioUrl) {
+                    URL.revokeObjectURL(audioUrl);
+                }
+
                 store.setSearchState(store.searchStates.READY);
             }
         },
@@ -436,6 +540,30 @@ export default {
     font-weight: bold;
     color: inherit;
     text-decoration: none;
+}
+
+.recorder-drop-zone {
+    position: relative;
+    margin: 0 auto;
+    padding: 0.5rem;
+    border: 2px dashed transparent;
+    border-radius: 12px;
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+}
+
+.recorder-drop-zone.is-dragging {
+    border-color: #d4135b;
+    background-color: rgba(212, 19, 91, 0.08);
+}
+
+.drop-hint {
+    margin: 10px 0 1rem;
+    text-align: center;
+    color: #666;
+    font-size: 0.9rem;
+    pointer-events: none;
 }
 
 .tuneProgress {
