@@ -394,10 +394,25 @@ export default {
 
     methods: {
         getSettingID(result) {
+            if (!result || typeof result !== 'object') {
+                return null;
+            }
+
+            const setting = result.setting || {};
+
             const settingID =
                 result.settingID !== undefined && result.settingID !== null
                     ? result.settingID
-                    : result.setting_id;
+                    : result.setting_id !== undefined &&
+                      result.setting_id !== null
+                        ? result.setting_id
+                        : setting.settingID !== undefined &&
+                          setting.settingID !== null
+                            ? setting.settingID
+                            : setting.setting_id !== undefined &&
+                              setting.setting_id !== null
+                                ? setting.setting_id
+                                : setting.tune_id;
 
             return settingID !== undefined && settingID !== null
                 ? String(settingID)
@@ -406,12 +421,8 @@ export default {
 
         getResultKey(result, fallback) {
             const settingID = this.getSettingID(result);
-            const tuneID =
-                result &&
-                result.setting &&
-                result.setting.tune_id;
 
-            return settingID || tuneID || fallback;
+            return settingID || fallback;
         },
 
         getAbctransposerUrl(result) {
@@ -530,6 +541,7 @@ export default {
             }
 
             const setting = result.setting || {};
+
             const directUrl =
                 result.url ||
                 result.resultUrl ||
@@ -544,6 +556,7 @@ export default {
                 setting.pageUrl ||
                 setting.page_url;
 
+            // A complete URL supplied by Akkerboom takes precedence.
             if (typeof directUrl === 'string' && directUrl.trim()) {
                 try {
                     const parsedUrl = new URL(directUrl.trim());
@@ -555,12 +568,34 @@ export default {
                         return parsedUrl.href;
                     }
                 } catch (error) {
-                    // Do not use invalid or relative URLs as result links.
+                    // Skip invalid or relative URLs and try the ID fallback.
                 }
             }
 
-            // Akkerboom IDs must not fall back to Folkwiki's tuneUrl().
-            return null;
+            // Akkerboom's tune ID may be on the result or inside setting.
+            const settingID =
+                result.settingID !== undefined && result.settingID !== null
+                    ? result.settingID
+                    : result.setting_id !== undefined &&
+                      result.setting_id !== null
+                        ? result.setting_id
+                        : setting.settingID !== undefined &&
+                          setting.settingID !== null
+                            ? setting.settingID
+                            : setting.setting_id !== undefined &&
+                              setting.setting_id !== null
+                                ? setting.setting_id
+                                : setting.tune_id;
+
+            if (
+                settingID === undefined ||
+                settingID === null ||
+                String(settingID).trim() === ''
+            ) {
+                return null;
+            }
+
+            return tuneUrl(String(settingID));
         },
 
         getResultsPayload() {
@@ -745,6 +780,7 @@ export default {
         sendContourToIframe() {
             if (!this.transposerReady) return;
             if (this.transposerRequestId) return;
+
             if (
                 typeof this.lastContour !== 'string' ||
                 !this.lastContour.trim()
