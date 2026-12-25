@@ -67,37 +67,37 @@ export default {
     props: {
         setting: {
             type: Object,
-            required: true
+            required: true,
         },
         displayName: {
             type: String,
-            required: true
+            required: true,
         },
         aliases: {
             type: Array,
             default: () => [],
-            required: false
+            required: false,
         },
         settingID: {
             type: String,
             default: null,
-            required: false
+            required: false,
         },
         score: {
             type: Number,
             default: null,
-            required: false
+            required: false,
         },
         resultUrl: {
             type: String,
             default: null,
-            required: false
+            required: false,
         },
         source: {
             type: String,
             default: 'folkwiki',
-            required: false
-        }
+            required: false,
+        },
     },
 
     computed: {
@@ -116,24 +116,39 @@ export default {
         },
 
         resultHref() {
-            return this.resultUrl || this.asturTradUrl;
+            // Eine mitgegebene externe URL hat Vorrang.
+            if (this.resultUrl) {
+                return this.resultUrl;
+            }
+
+            // IDs anderer Quellen nicht als Folkwiki-ID behandeln.
+            const source = String(this.source || '').toLowerCase();
+
+            if (
+                source.includes('akkerboom') ||
+                source.includes('spillefolk')
+            ) {
+                return null;
+            }
+
+            return this.asturTradUrl;
         },
 
-        descriptor: function () {
+        descriptor() {
             return utils.parseDisplayableDescription(this.setting);
         },
 
-        name: function () {
+        name() {
             return utils.parseDisplayableName(this.displayName);
         },
 
-        hasSetGroup: function () {
+        hasSetGroup() {
             return this.setting.settuneindex !== undefined &&
                 this.setting.settuneindex !== null &&
                 Boolean(this.setting.group);
         },
 
-        groupName: function () {
+        groupName() {
             if (!this.setting.group) {
                 return '';
             }
@@ -141,13 +156,13 @@ export default {
             return utils.parseDisplayableName(this.setting.group);
         },
 
-        displayableAliases: function () {
+        displayableAliases() {
             return this.aliases.map(alias =>
-                utils.parseDisplayableName(alias)
+                utils.parseDisplayableName(alias),
             );
         },
 
-        scoreLabel: function () {
+        scoreLabel() {
             if (this.score > 0.65) {
                 return 'Much similar';
             } else if (this.score > 0.5) {
@@ -156,12 +171,12 @@ export default {
                 return 'Possible';
             } else if (this.score > 0) {
                 return 'Not very likely';
-            } else {
-                return 'No match';
             }
+
+            return 'No match';
         },
 
-        scoreColour: function () {
+        scoreColour() {
             let x = this.score;
             x = Math.min(0.7, x);
             x = Math.max(0.0, x);
@@ -171,7 +186,7 @@ export default {
             const b = '#11CC11';
 
             return utils.lerpColor(a, b, x);
-        }
+        },
     },
 
     methods: {
@@ -182,76 +197,76 @@ export default {
                 displayName: this.displayName,
                 aliases: this.aliases,
                 url: this.resultHref || '',
-                source: this.source
+                source: this.source,
             }));
-        }
-    }
+        },
+    },
 };
 </script>
 
 <style scoped>
 .result-link {
-  display: block;
-  width: 100%;
-  color: inherit;
-  text-decoration: none;
+    display: block;
+    width: 100%;
+    color: inherit;
+    text-decoration: none;
 }
 
 .tunebook-label {
-  display: block;
-  box-sizing: border-box;
-  min-height: 1.4em;
-  margin-bottom: 4px;
-  padding: 2px 0;
-  text-align: left;
-  font-size: 0.85rem;
-  line-height: 1.4;
-  color: #777;
-  overflow: visible;
-  transform: translateY(-3px);
+    display: block;
+    box-sizing: border-box;
+    min-height: 1.4em;
+    margin-bottom: 4px;
+    padding: 2px 0;
+    text-align: left;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: #777;
+    overflow: visible;
+    transform: translateY(-3px);
 }
 
 .title-row {
-  min-width: 0;
+    min-width: 0;
 }
 
 .main-title {
-  margin: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .set-group {
-  display: block;
-  font-size: 0.75em;
-  font-weight: normal;
+    display: block;
+    font-size: 0.75em;
+    font-weight: normal;
 }
 
 .set-group strong {
-  font-weight: bold;
+    font-weight: bold;
 }
 
 .alias-list {
-  font-size: 1.1em;
-  color: #666;
-  white-space: normal;
-  overflow-wrap: anywhere;
+    font-size: 1.1em;
+    color: #666;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .descriptor {
-  font-style: italic;
+    font-style: italic;
 }
 
 .descriptor::first-letter {
-  text-transform: uppercase;
+    text-transform: uppercase;
 }
 
 .score {
-  font-weight: bolder;
-  font-style: italic;
+    font-weight: bolder;
+    font-style: italic;
 }
 
 .resultsTable a div {
-  background: inherit;
+    background: inherit;
 }
 </style>
