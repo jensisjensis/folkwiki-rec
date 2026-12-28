@@ -188,7 +188,11 @@ export default {
             this.pendingAbctransposerMessages = [];
 
             pendingMessages.forEach((request) => {
-                this.runAbctransposerContourQuery(request);
+                if (request.type === 'akkerboom:name-search') {
+                    this.runAkkerboomNameQuery(request);
+                } else {
+                    this.runAbctransposerContourQuery(request);
+                }
             });
 
             // Die bestehende URL-basierte Suche beibehalten.
@@ -216,7 +220,13 @@ export default {
                 return;
             }
 
-            if (message.type !== 'abctransposer:search') {
+            const isContourSearch =
+                message.type === 'abctransposer:search';
+
+            const isNameSearch =
+                message.type === 'akkerboom:name-search';
+
+            if (!isContourSearch && !isNameSearch) {
                 return;
             }
 
@@ -225,50 +235,87 @@ export default {
                 !message.requestId
             ) {
                 console.warn(
-                    '[Contour-search iframe] search request has no requestId',
+                    '[Folkwiki search iframe] Search request has no requestId',
                     message,
                 );
                 return;
             }
 
-            if (
-                typeof message.contour !== 'string' ||
-                !message.contour.trim()
-            ) {
+            const query = isNameSearch
+                ? message.query
+                : message.contour;
+
+            if (typeof query !== 'string' || !query.trim()) {
                 console.warn(
-                    '[Contour-search iframe] search request has no contour',
+                    '[Folkwiki search iframe] Search request has no query',
                     message,
                 );
                 return;
             }
 
             const request = {
+                type: message.type,
                 requestId: message.requestId,
-                contour: message.contour.trim(),
                 origin: event.origin,
+                ...(isNameSearch
+                    ? { query: query.trim() }
+                    : { contour: query.trim() }),
             };
-
-            console.log(
-                '[Contour-search iframe] contour search request received:',
-                {
-                    requestId: request.requestId,
-                    contourLength: request.contour.length,
-                    indexLoaded: this.indexLoaded,
-                },
-            );
 
             if (!this.indexLoaded) {
                 this.pendingAbctransposerMessages.push(request);
-
-                console.log(
-                    '[Contour-search iframe] request queued until index is loaded',
-                    request.requestId,
-                );
-
                 return;
             }
 
-            this.runAbctransposerContourQuery(request);
+            if (isNameSearch) {
+                this.runAkkerboomNameQuery(request);
+            } else {
+                this.runAbctransposerContourQuery(request);
+            }
+        },
+
+        async runAkkerboomNameQuery(request) {
+            try {
+                const rawResults = await ffBackend.runNameQuery(
+                    request.query,
+                );
+
+                const results = this.normalizeResults(
+                    rawResults,
+                    'Akkerboom-Namenssuche',
+                );
+
+                window.parent.postMessage(
+                    {
+                        type: 'folkwiki:name-results',
+                        requestId: request.requestId,
+                        results,
+                    },
+                    request.origin,
+                );
+            } catch (error) {
+                const errorMessage =
+                    error && error.message
+                        ? error.message
+                        : 'Folkwiki name search failed';
+
+                console.error(
+                    '[Folkwiki search iframe] name search failed:',
+                    {
+                        requestId: request.requestId,
+                        error: errorMessage,
+                    },
+                );
+
+                window.parent.postMessage(
+                    {
+                        type: 'folkwiki:name-error',
+                        requestId: request.requestId,
+                        error: errorMessage,
+                    },
+                    request.origin,
+                );
+            }
         },
 
         async runAbctransposerContourQuery(request) {
@@ -276,6 +323,7 @@ export default {
                 const rawResults = await ffBackend.runTranscriptionQuery(
                     request.contour,
                 );
+
                 const results = this.normalizeResults(
                     rawResults,
                     'iframe-Kontursuche',
@@ -353,6 +401,7 @@ export default {
                 const rawResults = await ffBackend.runTranscriptionQuery(
                     contour,
                 );
+
                 const results = this.normalizeResults(
                     rawResults,
                     'URL-Kontursuche',
@@ -382,6 +431,7 @@ export default {
 
             try {
                 const rawResults = await ffBackend.runNameQuery(query);
+
                 const results = this.normalizeResults(
                     rawResults,
                     'Namenssuche',
