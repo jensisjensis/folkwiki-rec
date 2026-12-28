@@ -87,9 +87,7 @@ import {
     mdiTimerOffOutline,
 } from '@mdi/js';
 
-// Origins, die Folkwiki als Parent dieser eingebetteten Suche akzeptiert.
-// Die GitHub-Pages-Origin wird auch von spillefolk-rec verwendet.
-// Falls du lokal testest, ergänze hier die genaue Origin der Parent-Seite.
+// Nur Nachrichten von diesen Parent-Seiten akzeptieren.
 const ALLOWED_PARENT_ORIGINS = [
     'https://www.abctransposer.de',
     'https://jensisjensis.github.io',
@@ -139,17 +137,25 @@ export default {
             eventBus.$on('indexLoaded', this.onIndexLoaded);
         }
 
-        // Dem einbettenden Parent mitteilen, dass Folkwiki Nachrichten für
-        // die Kontursuche entgegennehmen kann.
+        // Das Ready-Signal nur an den tatsächlichen Parent senden.
+        // Dadurch entstehen keine postMessage-Origin-Fehler durch
+        // Sendeversuche an andere erlaubte, aber nicht aktuelle Origins.
         if (window.parent !== window) {
-            ALLOWED_PARENT_ORIGINS.forEach((origin) => {
+            const parentOrigin = this.getAllowedParentOrigin();
+
+            if (parentOrigin) {
                 window.parent.postMessage(
                     {
                         type: 'folkwiki:ready-for-abctransposer-search',
                     },
-                    origin,
+                    parentOrigin,
                 );
-            });
+            } else {
+                console.warn(
+                    '[Folkwiki] Parent origin is missing or not allowed; ' +
+                    'ready message was not sent.',
+                );
+            }
         }
     },
 
@@ -164,6 +170,27 @@ export default {
     },
 
     methods: {
+        getAllowedParentOrigin() {
+            if (!document.referrer) {
+                return '';
+            }
+
+            try {
+                const parentOrigin = new URL(document.referrer).origin;
+
+                return ALLOWED_PARENT_ORIGINS.includes(parentOrigin)
+                    ? parentOrigin
+                    : '';
+            } catch (error) {
+                console.warn(
+                    '[Folkwiki] Could not determine parent origin:',
+                    error,
+                );
+
+                return '';
+            }
+        },
+
         normalizeResults(results, context) {
             if (Array.isArray(results)) {
                 return results;
@@ -195,8 +222,7 @@ export default {
                 return false;
             }
 
-            // Backend-Ergebnisse sollten Objekte sein; Strings werden
-            // ebenfalls unterstützt, falls das Backend sie direkt liefert.
+            // Strings direkt unterstützen, falls das Backend sie liefert.
             if (typeof result === 'string') {
                 return this.normalizeNameText(result)
                     .includes(normalizedQuery);
