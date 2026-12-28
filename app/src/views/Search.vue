@@ -177,6 +177,70 @@ export default {
             return [];
         },
 
+        normalizeNameText(value) {
+            return String(value || '')
+                .toLowerCase()
+                .replace(/ß/g, 'ss')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[’‘ʼ']/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+        },
+
+        nameResultMatchesQuery(result, query) {
+            const normalizedQuery = this.normalizeNameText(query);
+
+            if (!normalizedQuery) {
+                return false;
+            }
+
+            // Backend-Ergebnisse sollten Objekte sein; Strings werden
+            // ebenfalls unterstützt, falls das Backend sie direkt liefert.
+            if (typeof result === 'string') {
+                return this.normalizeNameText(result)
+                    .includes(normalizedQuery);
+            }
+
+            if (!result || typeof result !== 'object') {
+                return false;
+            }
+
+            const names = [
+                result.title,
+                result.name,
+                result.display_name,
+                result.displayName,
+            ];
+
+            // Aliasse können als einzelner String oder als Liste vorliegen.
+            const aliases = result.aliases || result.alias;
+
+            if (Array.isArray(aliases)) {
+                names.push(...aliases);
+            } else if (typeof aliases === 'string') {
+                names.push(aliases);
+            }
+
+            return names.some((name) => {
+                const value = typeof name === 'string'
+                    ? name
+                    : name && typeof name === 'object'
+                        ? name.title || name.name || name.display_name
+                        : '';
+
+                return this.normalizeNameText(value)
+                    .includes(normalizedQuery);
+            });
+        },
+
+        filterNameResults(results, query, context) {
+            return this.normalizeResults(results, context)
+                .filter((result) =>
+                    this.nameResultMatchesQuery(result, query),
+                );
+        },
+
         onIndexLoaded() {
             this.indexLoaded = true;
             eventBus.$off('indexLoaded', this.onIndexLoaded);
@@ -280,8 +344,9 @@ export default {
                     request.query,
                 );
 
-                const results = this.normalizeResults(
+                const results = this.filterNameResults(
                     rawResults,
+                    request.query,
                     'Akkerboom-Namenssuche',
                 );
 
@@ -432,8 +497,9 @@ export default {
             try {
                 const rawResults = await ffBackend.runNameQuery(query);
 
-                const results = this.normalizeResults(
+                const results = this.filterNameResults(
                     rawResults,
+                    query,
                     'Namenssuche',
                 );
 
