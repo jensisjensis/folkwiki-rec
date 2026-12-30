@@ -24,18 +24,17 @@ It will generate the file folkwiki_relevant.abc
 
 Now run 
 
-step3_abc-to-folkfriend-json.html
-
-and choose the file folkwiki_relevant.abc
-
-Press the button "Generate and save JSON".
+python3 step3_mache_folkfriend_json.py folkwiki_relevant.abc
 
 Two files are generated:
 
 folkfriend-non-user-data.json
 nud-meta.json
 
-Copy those two into the folder
+OR - just run update_folkwiki.sh to do all the above steps at once.
+
+
+Copy those two json files into the folder
 
 app/public
 
