@@ -68,7 +68,11 @@
                     class="resultsTable"
                 >
                     <ResultRow
-                        v-for="(result, index) in source.results.slice(0, 3)"
+                        v-for="(result, index) in (
+                            lastSearchType === 'name'
+                                ? source.results
+                                : source.results.slice(0, 3)
+                        )"
                         :key="getResultKey(result, `${source.key}-${index}`)"
                         :setting="getDisplaySetting(source.key, result)"
                         :display-name="getDisplayName(result)"
@@ -167,7 +171,9 @@ export default {
 
     computed: {
         displayedResults() {
-            return this.lastResults.slice(0, 3);
+            return this.lastSearchType === 'name'
+                ? this.lastResults
+                : this.lastResults.slice(0, 3);
         },
 
         hasContour() {
