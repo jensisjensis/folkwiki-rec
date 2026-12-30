@@ -1,241 +1,80 @@
 <template>
     <div>
-        <v-container
-            v-if="lastResults.length"
-            class="viewContainerWrapper"
-        >
+        <v-container class="viewContainerWrapper">
             <h1 class="my-2">
                 Results
             </h1>
 
-            <v-list class="resultsTable">
-                <ResultRow
-                    v-for="(result, index) in displayedResults"
-                    :key="getResultKey(result, `local-${index}`)"
-                    :setting="result.setting || {}"
-                    :display-name="result.display_name || result.displayName"
-                    :aliases="result.aliases || []"
-                    :setting-i-d="getSettingID(result)"
-                    :score="result.score"
-                />
-            </v-list>
-
-            <section
-                v-if="externalResults.length || externalSearchError"
-                class="external-results"
-            >
-                <h2 class="my-2">
-                    Additional matches from
-                    <span class="external-source-name">Abctransposer</span>
-                </h2>
-
-                <p
-                    v-if="externalSearchError"
-                    class="external-error"
-                >
-                    {{ externalSearchError }}
-                </p>
-
-                <v-list
-                    v-if="externalResults.length"
-                    class="resultsTable"
-                >
+            <template v-if="lastResults.length">
+                <v-list class="resultsTable">
                     <ResultRow
-                        v-for="(result, index) in displayedExternalResults"
-                        :key="getResultKey(result, `external-${index}`)"
+                        v-for="(result, index) in displayedResults"
+                        :key="getResultKey(result, `local-${index}`)"
                         :setting="result.setting || {}"
-                        :display-name="result.display_name || result.displayName"
-                        :aliases="result.aliases || []"
+                        :display-name="getDisplayName(result)"
+                        :aliases="getAliases(result)"
                         :setting-i-d="getSettingID(result)"
                         :score="result.score"
-                        :result-url="getAbctransposerUrl(result)"
                     />
                 </v-list>
-            </section>
+            </template>
 
-            <section
-                v-if="spillefolkResults.length || spillefolkSearchError"
-                class="external-results"
+            <p
+                v-else-if="lastSearchType === 'name' && lastNameQuery"
+                class="no-local-results"
             >
-                <h2 class="my-2">
-                    Additional matches from
-                    <span class="external-source-name">Spillefolk</span>
-                </h2>
+                No local name matches found for "{{ lastNameQuery }}".
+            </p>
 
-                <p
-                    v-if="spillefolkSearchError"
-                    class="external-error"
-                >
-                    {{ spillefolkSearchError }}
+            <template v-else-if="hasContour">
+                <div class="contour-debug">
+                    <strong>Contour (Debug):</strong>
+                    <pre>{{ lastContour }}</pre>
+                </div>
+
+                <p>
+                    No local matches found. Additional sources are still
+                    being checked.
                 </p>
+            </template>
 
-                <v-list
-                    v-if="spillefolkResults.length"
-                    class="resultsTable"
-                >
-                    <ResultRow
-                        v-for="(result, index) in displayedSpillefolkResults"
-                        :key="getResultKey(result, `spillefolk-${index}`)"
-                        :setting="getSpillefolkDisplaySetting(result)"
-                        :display-name="result.display_name || result.displayName || ''"
-                        :aliases="result.aliases || []"
-                        :setting-i-d="getSpillefolkDisplaySettingID(result)"
-                        :score="result.score"
-                        :result-url="getSpillefolkUrl(result)"
-                        source="spillefolk"
-                    />
-                </v-list>
-            </section>
-
-            <section
-                v-if="akkerboomResults.length || akkerboomSearchError"
-                class="external-results"
-            >
-                <h2 class="my-2">
-                    Additional matches from
-                    <span class="external-source-name">Akkerboom</span>
-                </h2>
-
-                <p
-                    v-if="akkerboomSearchError"
-                    class="external-error"
-                >
-                    {{ akkerboomSearchError }}
-                </p>
-
-                <v-list
-                    v-if="akkerboomResults.length"
-                    class="resultsTable"
-                >
-                    <ResultRow
-                        v-for="(result, index) in displayedAkkerboomResults"
-                        :key="getResultKey(result, `akkerboom-${index}`)"
-                        :setting="result.setting || {}"
-                        :display-name="result.display_name || result.displayName || ''"
-                        :aliases="result.aliases || []"
-                        :setting-i-d="getSettingID(result)"
-                        :score="result.score"
-                        :result-url="getAkkerboomUrl(result)"
-                        source="akkerboom"
-                    />
-                </v-list>
-            </section>
-        </v-container>
-
-        <v-container v-else>
-            <h1 class="my-2">
-                Results
-            </h1>
-
-            <div
-                v-if="lastContour !== null"
-                class="contour-debug"
-            >
-                <strong>Contour (Debug):</strong>
-                <pre>{{ lastContour }}</pre>
-            </div>
-
-            <p>
+            <p v-else>
                 Record audio to search the melody database.
             </p>
 
             <section
-                v-if="externalResults.length || externalSearchError"
+                v-for="source in visibleExternalSources"
+                :key="source.key"
                 class="external-results"
             >
                 <h2 class="my-2">
                     Additional matches from
-                    <span class="external-source-name">Abctransposer</span>
+                    <span class="external-source-name">
+                        {{ source.label }}
+                    </span>
                 </h2>
 
                 <p
-                    v-if="externalSearchError"
+                    v-if="source.error"
                     class="external-error"
                 >
-                    {{ externalSearchError }}
+                    {{ source.error }}
                 </p>
 
                 <v-list
-                    v-if="externalResults.length"
+                    v-if="source.results.length"
                     class="resultsTable"
                 >
                     <ResultRow
-                        v-for="(result, index) in displayedExternalResults"
-                        :key="getResultKey(result, `external-${index}`)"
-                        :setting="result.setting || {}"
-                        :display-name="result.display_name || result.displayName"
-                        :aliases="result.aliases || []"
-                        :setting-i-d="getSettingID(result)"
-                        :score="result.score"
-                        :result-url="getAbctransposerUrl(result)"
-                    />
-                </v-list>
-            </section>
-
-            <section
-                v-if="spillefolkResults.length || spillefolkSearchError"
-                class="external-results"
-            >
-                <h2 class="my-2">
-                    Additional matches from
-                    <span class="external-source-name">Spillefolk</span>
-                </h2>
-
-                <p
-                    v-if="spillefolkSearchError"
-                    class="external-error"
-                >
-                    {{ spillefolkSearchError }}
-                </p>
-
-                <v-list
-                    v-if="spillefolkResults.length"
-                    class="resultsTable"
-                >
-                    <ResultRow
-                        v-for="(result, index) in displayedSpillefolkResults"
-                        :key="getResultKey(result, `spillefolk-${index}`)"
-                        :setting="getSpillefolkDisplaySetting(result)"
-                        :display-name="result.display_name || result.displayName || ''"
-                        :aliases="result.aliases || []"
-                        :setting-i-d="getSpillefolkDisplaySettingID(result)"
-                        :score="result.score"
-                        :result-url="getSpillefolkUrl(result)"
-                        source="spillefolk"
-                    />
-                </v-list>
-            </section>
-
-            <section
-                v-if="akkerboomResults.length || akkerboomSearchError"
-                class="external-results"
-            >
-                <h2 class="my-2">
-                    Additional matches from
-                    <span class="external-source-name">Akkerboom</span>
-                </h2>
-
-                <p
-                    v-if="akkerboomSearchError"
-                    class="external-error"
-                >
-                    {{ akkerboomSearchError }}
-                </p>
-
-                <v-list
-                    v-if="akkerboomResults.length"
-                    class="resultsTable"
-                >
-                    <ResultRow
-                        v-for="(result, index) in displayedAkkerboomResults"
-                        :key="getResultKey(result, `akkerboom-${index}`)"
-                        :setting="result.setting || {}"
-                        :display-name="result.display_name || result.displayName || ''"
-                        :aliases="result.aliases || []"
-                        :setting-i-d="getSettingID(result)"
-                        :score="result.score"
-                        :result-url="getAkkerboomUrl(result)"
-                        source="akkerboom"
+                        v-for="(result, index) in source.results.slice(0, 3)"
+                        :key="getResultKey(result, `${source.key}-${index}`)"
+                        :setting="getDisplaySetting(source.key, result)"
+                        :display-name="getDisplayName(result)"
+                        :aliases="getAliases(result)"
+                        :setting-i-d="getDisplaySettingID(source.key, result)"
+                        :score="typeof result.score === 'number' ? result.score : null"
+                        :result-url="getExternalUrl(source.key, result)"
+                        :source="source.key"
                     />
                 </v-list>
             </section>
@@ -244,7 +83,7 @@
         <iframe
             v-if="!isEmbedded"
             ref="transposerFrame"
-            title="Abctransposer contour search"
+            title="Abctransposer search"
             src="https://www.abctransposer.de/mic.html"
             class="hidden-search-frame"
             tabindex="-1"
@@ -254,7 +93,7 @@
         <iframe
             v-if="!isEmbedded"
             ref="spillefolkFrame"
-            title="Spillefolk contour search"
+            title="Spillefolk search"
             src="https://jensisjensis.github.io/spillefolk-rec/"
             class="hidden-search-frame"
             tabindex="-1"
@@ -264,7 +103,7 @@
         <iframe
             v-if="!isEmbedded"
             ref="akkerboomFrame"
-            title="Akkerboom contour search"
+            title="Akkerboom search"
             src="https://jensisjensis.github.io/akkerboom-rec/"
             class="hidden-search-frame"
             tabindex="-1"
@@ -292,30 +131,40 @@ export default {
 
     data() {
         return {
-            lastResults: store.state.lastResults || [],
+            lastResults: Array.isArray(store.state.lastResults)
+                ? store.state.lastResults
+                : [],
             lastContour: store.state.lastContour,
+            lastSearchType: store.state.lastSearchType || '',
+            lastNameQuery: typeof store.state.lastNameQuery === 'string'
+                ? store.state.lastNameQuery
+                : '',
 
-            // If Folkwiki is embedded, do not create nested external iframes.
+            // Keine weiteren Partner-Iframes erzeugen, wenn Folkwiki
+            // selbst als iframe eingebettet ist.
             isEmbedded: window.parent !== window,
 
-            // Existing Abctransposer search state.
+            // Abctransposer.
             externalResults: [],
             externalSearchError: '',
             transposerReady: false,
             transposerRequestId: null,
+            transposerNameRequestId: null,
             folkwikiResultsReady: false,
 
-            // Separate Spillefolk search state.
+            // Spillefolk.
             spillefolkResults: [],
             spillefolkSearchError: '',
             spillefolkReady: false,
             spillefolkRequestId: null,
+            spillefolkNameRequestId: null,
 
-            // Separate Akkerboom search state.
+            // Akkerboom.
             akkerboomResults: [],
             akkerboomSearchError: '',
             akkerboomReady: false,
             akkerboomRequestId: null,
+            akkerboomNameRequestId: null,
         };
     },
 
@@ -324,16 +173,38 @@ export default {
             return this.lastResults.slice(0, 3);
         },
 
-        displayedExternalResults() {
-            return this.externalResults.slice(0, 3);
+        hasContour() {
+            return typeof this.lastContour === 'string' &&
+                Boolean(this.lastContour.trim());
         },
 
-        displayedSpillefolkResults() {
-            return this.spillefolkResults.slice(0, 3);
+        externalSources() {
+            return [
+                {
+                    key: 'abctransposer',
+                    label: 'Abctransposer',
+                    results: this.externalResults,
+                    error: this.externalSearchError,
+                },
+                {
+                    key: 'spillefolk',
+                    label: 'Spillefolk',
+                    results: this.spillefolkResults,
+                    error: this.spillefolkSearchError,
+                },
+                {
+                    key: 'akkerboom',
+                    label: 'Akkerboom Spelmanslag',
+                    results: this.akkerboomResults,
+                    error: this.akkerboomSearchError,
+                },
+            ];
         },
 
-        displayedAkkerboomResults() {
-            return this.akkerboomResults.slice(0, 3);
+        visibleExternalSources() {
+            return this.externalSources.filter((source) =>
+                source.results.length || source.error,
+            );
         },
     },
 
@@ -351,19 +222,16 @@ export default {
     },
 
     created() {
-        // Existing Abctransposer iframe communication.
         window.addEventListener(
             'message',
             this.handleTransposerMessage,
         );
 
-        // Separate listener for the Spillefolk iframe.
         window.addEventListener(
             'message',
             this.handleSpillefolkMessage,
         );
 
-        // Separate listener for the Akkerboom iframe.
         window.addEventListener(
             'message',
             this.handleAkkerboomMessage,
@@ -371,8 +239,8 @@ export default {
     },
 
     mounted() {
-        // If Folkwiki is embedded, send its current results to the parent.
         this.sendFolkwikiResultsToParent();
+        this.startExternalSearches();
     },
 
     beforeDestroy() {
@@ -393,6 +261,28 @@ export default {
     },
 
     methods: {
+        startExternalSearches() {
+            if (this.isEmbedded) {
+                return;
+            }
+
+            if (
+                this.lastSearchType === 'name' &&
+                this.lastNameQuery.trim()
+            ) {
+                this.sendNameSearchToTransposer();
+                this.sendNameSearchToSpillefolk();
+                this.sendNameSearchToAkkerboom();
+                return;
+            }
+
+            if (this.hasContour) {
+                this.sendContourToIframe();
+                this.sendContourToSpillefolk();
+                this.sendContourToAkkerboom();
+            }
+        },
+
         getSettingID(result) {
             if (!result || typeof result !== 'object') {
                 return null;
@@ -422,7 +312,49 @@ export default {
         getResultKey(result, fallback) {
             const settingID = this.getSettingID(result);
 
-            return settingID || fallback;
+            return settingID
+                ? `${settingID}-${fallback}`
+                : fallback;
+        },
+
+        getDisplayName(result) {
+            if (!result || typeof result !== 'object') {
+                return typeof result === 'string' ? result : '';
+            }
+
+            return result.display_name ||
+                result.displayName ||
+                result.title ||
+                result.name ||
+                (result.setting && (
+                    result.setting.title ||
+                    result.setting.name
+                )) ||
+                '';
+        },
+
+        getAliases(result) {
+            if (!result || typeof result !== 'object') {
+                return [];
+            }
+
+            if (Array.isArray(result.aliases)) {
+                return result.aliases;
+            }
+
+            if (typeof result.aliases === 'string') {
+                return [result.aliases];
+            }
+
+            if (typeof result.alias === 'string') {
+                return [result.alias];
+            }
+
+            if (Array.isArray(result.alias)) {
+                return result.alias;
+            }
+
+            return [];
         },
 
         getAbctransposerUrl(result) {
@@ -442,7 +374,10 @@ export default {
                     setting.settuneindex !== undefined &&
                     setting.settuneindex !== null
                 ) {
-                    params.set('settuneindex', setting.settuneindex);
+                    params.set(
+                        'settuneindex',
+                        setting.settuneindex,
+                    );
                 }
             } else if (
                 setting.index !== undefined &&
@@ -468,10 +403,9 @@ export default {
                 result.external_url ||
                 setting.url;
 
-            // A complete URL supplied by the result takes precedence.
             if (typeof directUrl === 'string' && directUrl.trim()) {
                 try {
-                    const parsedUrl = new URL(directUrl);
+                    const parsedUrl = new URL(directUrl.trim());
 
                     if (
                         parsedUrl.protocol === 'https:' ||
@@ -480,59 +414,19 @@ export default {
                         return parsedUrl.href;
                     }
                 } catch (error) {
-                    // Ignore invalid or relative URLs and try the ID fallback.
+                    // Bei ungültiger URL die ID-Variante verwenden.
                 }
             }
 
-            // Spillefolk IDs are source-specific; never send them through
-            // Folkwiki's tuneUrl() fallback.
-            const settingID =
-                result.settingID !== undefined && result.settingID !== null
-                    ? result.settingID
-                    : result.setting_id !== undefined &&
-                      result.setting_id !== null
-                        ? result.setting_id
-                        : setting.settingID !== undefined &&
-                          setting.settingID !== null
-                            ? setting.settingID
-                            : setting.setting_id !== undefined &&
-                              setting.setting_id !== null
-                                ? setting.setting_id
-                                : setting.tune_id;
+            const settingID = this.getSettingID(result);
 
-            if (
-                settingID === undefined ||
-                settingID === null ||
-                String(settingID).trim() === ''
-            ) {
+            if (settingID === null || !settingID.trim()) {
                 return null;
             }
 
             return `${SPILLEFOLK_TUNE_URL}?key=${encodeURIComponent(
-                String(settingID),
+                settingID,
             )}`;
-        },
-
-        getSpillefolkDisplaySetting(result) {
-            const setting = {
-                ...((result && result.setting) || {}),
-            };
-
-            // ResultRow otherwise falls back to Folkwiki's tuneUrl(setting.tune_id).
-            // Remove that fallback if this Spillefolk result has no resolvable URL.
-            if (!this.getSpillefolkUrl(result)) {
-                delete setting.tune_id;
-            }
-
-            return setting;
-        },
-
-        getSpillefolkDisplaySettingID(result) {
-            // Do not let ResultRow interpret an unknown Spillefolk ID as
-            // a Folkwiki setting ID.
-            return this.getSpillefolkUrl(result)
-                ? this.getSettingID(result)
-                : null;
         },
 
         getAkkerboomUrl(result) {
@@ -541,7 +435,6 @@ export default {
             }
 
             const setting = result.setting || {};
-
             const directUrl =
                 result.url ||
                 result.resultUrl ||
@@ -556,50 +449,80 @@ export default {
                 setting.pageUrl ||
                 setting.page_url;
 
-            // A complete URL supplied by Akkerboom takes precedence.
-            if (typeof directUrl === 'string' && directUrl.trim()) {
-                try {
-                    const parsedUrl = new URL(directUrl.trim());
-
-                    if (
-                        parsedUrl.protocol === 'https:' ||
-                        parsedUrl.protocol === 'http:'
-                    ) {
-                        return parsedUrl.href;
-                    }
-                } catch (error) {
-                    // Skip invalid or relative URLs and try the ID fallback.
-                }
+            if (typeof directUrl !== 'string' || !directUrl.trim()) {
+                return null;
             }
 
-            // Akkerboom's tune ID may be on the result or inside setting.
-            const settingID =
-                result.settingID !== undefined && result.settingID !== null
-                    ? result.settingID
-                    : result.setting_id !== undefined &&
-                      result.setting_id !== null
-                        ? result.setting_id
-                        : setting.settingID !== undefined &&
-                          setting.settingID !== null
-                            ? setting.settingID
-                            : setting.setting_id !== undefined &&
-                              setting.setting_id !== null
-                                ? setting.setting_id
-                                : setting.tune_id;
+            try {
+                const parsedUrl = new URL(directUrl.trim());
 
+                if (
+                    parsedUrl.protocol === 'https:' ||
+                    parsedUrl.protocol === 'http:'
+                ) {
+                    return parsedUrl.href;
+                }
+            } catch (error) {
+                // Keine lokale Folkwiki-URL aus einer fremden ID bauen.
+            }
+
+            return null;
+        },
+
+        getExternalUrl(source, result) {
+            if (source === 'abctransposer') {
+                return this.getAbctransposerUrl(result);
+            }
+
+            if (source === 'spillefolk') {
+                return this.getSpillefolkUrl(result);
+            }
+
+            if (source === 'akkerboom') {
+                return this.getAkkerboomUrl(result);
+            }
+
+            return null;
+        },
+
+        getDisplaySetting(source, result) {
+            const setting = {
+                ...((result && result.setting) || {}),
+            };
+
+            // Ohne externe URL dürfen diese fremden IDs nicht
+            // als lokale Folkwiki-IDs interpretiert werden.
             if (
-                settingID === undefined ||
-                settingID === null ||
-                String(settingID).trim() === ''
+                (
+                    source === 'spillefolk' ||
+                    source === 'akkerboom'
+                ) &&
+                !this.getExternalUrl(source, result)
+            ) {
+                delete setting.tune_id;
+                delete setting.settingID;
+                delete setting.setting_id;
+            }
+
+            return setting;
+        },
+
+        getDisplaySettingID(source, result) {
+            if (
+                (
+                    source === 'spillefolk' ||
+                    source === 'akkerboom'
+                ) &&
+                !this.getExternalUrl(source, result)
             ) {
                 return null;
             }
 
-            return tuneUrl(String(settingID));
+            return this.getSettingID(result);
         },
 
         getResultsPayload() {
-            return (this.lastResults || []).map((result) => {
+            return this.lastResults.map((result) => {
                 const setting = result.setting || {};
 
                 const settingID =
@@ -613,13 +536,8 @@ export default {
 
                 return {
                     setting,
-                    display_name:
-                        result.display_name ||
-                        result.displayName ||
-                        '',
-                    aliases: Array.isArray(result.aliases)
-                        ? result.aliases
-                        : [],
+                    display_name: this.getDisplayName(result),
+                    aliases: this.getAliases(result),
                     score: typeof result.score === 'number'
                         ? result.score
                         : null,
@@ -636,14 +554,12 @@ export default {
         handleTransposerMessage(event) {
             const frame = this.$refs.transposerFrame;
 
-            // Accept messages only from the expected Abctransposer iframe.
             if (event.origin !== TRANSPOSER_ORIGIN) return;
             if (!frame || event.source !== frame.contentWindow) return;
 
             const message = event.data;
             if (!message || typeof message !== 'object') return;
 
-            // Abctransposer's Results view is ready to receive Folkwiki results.
             if (
                 message.type ===
                 'abctransposer:ready-for-folkwiki-results'
@@ -653,14 +569,43 @@ export default {
                 return;
             }
 
-            // Existing Folkwiki-to-Abctransposer contour-search handshake.
-            if (message.type === 'folkwiki:ready') {
+            if (
+                message.type === 'folkwiki:ready' ||
+                message.type === 'abctransposer:ready-for-search'
+            ) {
                 this.transposerReady = true;
                 this.sendContourToIframe();
+                this.sendNameSearchToTransposer();
                 return;
             }
 
-            if (message.requestId !== this.transposerRequestId) return;
+            if (
+                this.transposerNameRequestId &&
+                message.requestId === this.transposerNameRequestId
+            ) {
+                if (
+                    message.type === 'abctransposer:name-results' &&
+                    Array.isArray(message.results)
+                ) {
+                    this.externalResults = message.results;
+                    this.externalSearchError = '';
+                    return;
+                }
+
+                if (message.type === 'abctransposer:name-error') {
+                    this.externalSearchError =
+                        message.error ||
+                        'Abctransposer name search failed';
+                    return;
+                }
+            }
+
+            if (
+                !this.transposerRequestId ||
+                message.requestId !== this.transposerRequestId
+            ) {
+                return;
+            }
 
             if (
                 message.type === 'folkwiki:results' &&
@@ -680,8 +625,6 @@ export default {
         handleSpillefolkMessage(event) {
             const frame = this.$refs.spillefolkFrame;
 
-            // Both GitHub Pages apps share an origin, so verify the exact
-            // iframe source as well as the origin.
             if (event.origin !== GITHUB_PAGES_ORIGIN) return;
             if (!frame || event.source !== frame.contentWindow) return;
 
@@ -694,10 +637,37 @@ export default {
             ) {
                 this.spillefolkReady = true;
                 this.sendContourToSpillefolk();
+                this.sendNameSearchToSpillefolk();
                 return;
             }
 
-            if (message.requestId !== this.spillefolkRequestId) return;
+            if (
+                this.spillefolkNameRequestId &&
+                message.requestId === this.spillefolkNameRequestId
+            ) {
+                if (
+                    message.type === 'spillefolk:name-results' &&
+                    Array.isArray(message.results)
+                ) {
+                    this.spillefolkResults = message.results;
+                    this.spillefolkSearchError = '';
+                    return;
+                }
+
+                if (message.type === 'spillefolk:name-error') {
+                    this.spillefolkSearchError =
+                        message.error ||
+                        'Spillefolk name search failed';
+                    return;
+                }
+            }
+
+            if (
+                !this.spillefolkRequestId ||
+                message.requestId !== this.spillefolkRequestId
+            ) {
+                return;
+            }
 
             if (
                 message.type === 'abctransposer:results' &&
@@ -717,8 +687,6 @@ export default {
         handleAkkerboomMessage(event) {
             const frame = this.$refs.akkerboomFrame;
 
-            // Both GitHub Pages apps share an origin, so verify the exact
-            // iframe source as well as the origin.
             if (event.origin !== GITHUB_PAGES_ORIGIN) return;
             if (!frame || event.source !== frame.contentWindow) return;
 
@@ -727,14 +695,45 @@ export default {
 
             if (
                 message.type ===
-                'folkwiki:ready-for-abctransposer-search'
+                    'folkwiki:ready-for-abctransposer-search' ||
+                message.type === 'akkerboom:ready-for-search'
             ) {
                 this.akkerboomReady = true;
+
+                // Beide Ready-Signale können eintreffen.
+                // Die Sendemethoden verhindern doppelte Anfragen.
                 this.sendContourToAkkerboom();
+                this.sendNameSearchToAkkerboom();
                 return;
             }
 
-            if (message.requestId !== this.akkerboomRequestId) return;
+            if (
+                this.akkerboomNameRequestId &&
+                message.requestId === this.akkerboomNameRequestId
+            ) {
+                if (
+                    message.type === 'akkerboom:name-results' &&
+                    Array.isArray(message.results)
+                ) {
+                    this.akkerboomResults = message.results;
+                    this.akkerboomSearchError = '';
+                    return;
+                }
+
+                if (message.type === 'akkerboom:name-error') {
+                    this.akkerboomSearchError =
+                        message.error ||
+                        'Akkerboom name search failed';
+                    return;
+                }
+            }
+
+            if (
+                !this.akkerboomRequestId ||
+                message.requestId !== this.akkerboomRequestId
+            ) {
+                return;
+            }
 
             if (
                 message.type === 'abctransposer:results' &&
@@ -778,12 +777,11 @@ export default {
         },
 
         sendContourToIframe() {
-            if (!this.transposerReady) return;
-            if (this.transposerRequestId) return;
-
             if (
-                typeof this.lastContour !== 'string' ||
-                !this.lastContour.trim()
+                this.lastSearchType === 'name' ||
+                !this.transposerReady ||
+                this.transposerRequestId ||
+                !this.hasContour
             ) {
                 return;
             }
@@ -804,13 +802,38 @@ export default {
             );
         },
 
-        sendContourToSpillefolk() {
-            if (!this.spillefolkReady) return;
-            if (this.spillefolkRequestId) return;
-
+        sendNameSearchToTransposer() {
             if (
-                typeof this.lastContour !== 'string' ||
-                !this.lastContour.trim()
+                !this.transposerReady ||
+                this.transposerNameRequestId ||
+                this.lastSearchType !== 'name' ||
+                !this.lastNameQuery.trim()
+            ) {
+                return;
+            }
+
+            const frame = this.$refs.transposerFrame;
+            if (!frame || !frame.contentWindow) return;
+
+            this.transposerNameRequestId =
+                `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+            frame.contentWindow.postMessage(
+                {
+                    type: 'folkwiki:name-search',
+                    requestId: this.transposerNameRequestId,
+                    query: this.lastNameQuery.trim(),
+                },
+                TRANSPOSER_ORIGIN,
+            );
+        },
+
+        sendContourToSpillefolk() {
+            if (
+                this.lastSearchType === 'name' ||
+                !this.spillefolkReady ||
+                this.spillefolkRequestId ||
+                !this.hasContour
             ) {
                 return;
             }
@@ -831,13 +854,39 @@ export default {
             );
         },
 
-        sendContourToAkkerboom() {
-            if (!this.akkerboomReady) return;
-            if (this.akkerboomRequestId) return;
-
+        sendNameSearchToSpillefolk() {
             if (
-                typeof this.lastContour !== 'string' ||
-                !this.lastContour.trim()
+                !this.spillefolkReady ||
+                this.spillefolkNameRequestId ||
+                this.lastSearchType !== 'name' ||
+                !this.lastNameQuery.trim()
+            ) {
+                return;
+            }
+
+            const frame = this.$refs.spillefolkFrame;
+            if (!frame || !frame.contentWindow) return;
+
+            this.spillefolkNameRequestId =
+                `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+            frame.contentWindow.postMessage(
+                {
+                    // Bestehenden Nachrichtentyp beibehalten.
+                    type: 'akkerboom:name-search',
+                    requestId: this.spillefolkNameRequestId,
+                    query: this.lastNameQuery.trim(),
+                },
+                GITHUB_PAGES_ORIGIN,
+            );
+        },
+
+        sendContourToAkkerboom() {
+            if (
+                this.lastSearchType === 'name' ||
+                !this.akkerboomReady ||
+                this.akkerboomRequestId ||
+                !this.hasContour
             ) {
                 return;
             }
@@ -857,6 +906,32 @@ export default {
                 GITHUB_PAGES_ORIGIN,
             );
         },
+
+        sendNameSearchToAkkerboom() {
+            if (
+                !this.akkerboomReady ||
+                this.akkerboomNameRequestId ||
+                this.lastSearchType !== 'name' ||
+                !this.lastNameQuery.trim()
+            ) {
+                return;
+            }
+
+            const frame = this.$refs.akkerboomFrame;
+            if (!frame || !frame.contentWindow) return;
+
+            this.akkerboomNameRequestId =
+                `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+            frame.contentWindow.postMessage(
+                {
+                    type: 'akkerboom:name-search',
+                    requestId: this.akkerboomNameRequestId,
+                    query: this.lastNameQuery.trim(),
+                },
+                GITHUB_PAGES_ORIGIN,
+            );
+        },
     },
 };
 </script>
@@ -871,6 +946,10 @@ export default {
     background: #efefef;
 }
 
+.no-local-results {
+    margin: 1rem 0;
+}
+
 .contour-debug {
     margin: 1rem 0;
     padding: 0.75rem;
@@ -879,8 +958,8 @@ export default {
 }
 
 .contour-debug pre {
-    white-space: pre-wrap;
     margin-bottom: 0;
+    white-space: pre-wrap;
 }
 
 .external-results {

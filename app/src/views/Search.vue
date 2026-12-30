@@ -8,7 +8,7 @@
             class="recorder-drop-zone"
             :class="{ 'is-dragging': dragActive }"
             @dragover.prevent="handleAudioDragOver"
-            @dragleave="handleAudioDragLeave"
+            @dragleave.prevent="handleAudioDragLeave"
             @drop.prevent="handleAudioDrop"
         >
             <RecorderButton
@@ -76,6 +76,7 @@
 </template>
 
 <script>
+import Vue from 'vue';
 import RecorderButton from '@/components/RecorderButton';
 import ffBackend from '@/services/backend';
 import audioService from '@/services/audio';
@@ -498,6 +499,10 @@ export default {
                     'URL-Kontursuche',
                 );
 
+                Vue.set(store.state, 'lastSearchType', 'contour');
+                Vue.set(store.state, 'lastNameQuery', '');
+                Vue.set(store.state, 'lastContour', contour);
+
                 store.state.lastResults = results;
                 this.$router.push({ name: 'results' });
                 eventBus.$emit('childViewActivated');
@@ -528,6 +533,10 @@ export default {
                     query,
                     'Namenssuche',
                 );
+
+                Vue.set(store.state, 'lastSearchType', 'name');
+                Vue.set(store.state, 'lastNameQuery', query);
+                Vue.set(store.state, 'lastContour', null);
 
                 store.state.lastResults = results;
                 this.$router.push({ name: 'results' });
@@ -624,6 +633,10 @@ export default {
 
         async processAudioFile(file) {
             let audioUrl = null;
+
+            Vue.set(store.state, 'lastSearchType', 'contour');
+            Vue.set(store.state, 'lastNameQuery', '');
+            Vue.set(store.state, 'lastContour', null);
 
             try {
                 store.setSearchState(store.searchStates.WORKING);
