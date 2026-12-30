@@ -94,6 +94,8 @@ const ALLOWED_PARENT_ORIGINS = [
     'https://jensisjensis.github.io',
 ];
 
+const FOLKWIKI_TUNE_BASE = 'https://www.folkwiki.se/Musik/';
+
 export default {
     name: 'SearchView',
 
@@ -203,6 +205,65 @@ export default {
             );
 
             return [];
+        },
+
+        getNumericFolkwikiSettingID(result) {
+            if (!result || typeof result !== 'object') {
+                return null;
+            }
+
+            const setting = result.setting || {};
+            const candidates = [
+                setting.setting_id,
+                setting.settingID,
+                result.setting_id,
+                result.settingID,
+            ];
+
+            for (const candidate of candidates) {
+                if (
+                    typeof candidate !== 'string' &&
+                    typeof candidate !== 'number'
+                ) {
+                    continue;
+                }
+
+                const settingID = String(candidate).trim();
+
+                if (/^\d+$/.test(settingID)) {
+                    return settingID;
+                }
+            }
+
+            return null;
+        },
+
+        normalizeFolkwikiResult(result) {
+            if (!result || typeof result !== 'object') {
+                return result;
+            }
+
+            const settingID =
+                this.getNumericFolkwikiSettingID(result);
+
+            // Keine ID erfinden: Treffer ohne numerische Folkwiki-ID
+            // unverändert lassen.
+            if (!settingID) {
+                return result;
+            }
+
+            return {
+                ...result,
+                setting: {
+                    ...(result.setting || {}),
+                    setting_id: settingID,
+                },
+                setting_id: settingID,
+                settingID,
+                url: `${FOLKWIKI_TUNE_BASE}${encodeURIComponent(
+                    settingID,
+                )}`,
+            };
         },
 
         normalizeNameText(value) {
@@ -375,7 +436,7 @@ export default {
                     rawResults,
                     request.query,
                     'Akkerboom-Namenssuche',
-                );
+                ).map(result => this.normalizeFolkwikiResult(result));
 
                 window.parent.postMessage(
                     {
@@ -419,7 +480,7 @@ export default {
                 const results = this.normalizeResults(
                     rawResults,
                     'iframe-Kontursuche',
-                );
+                ).map(result => this.normalizeFolkwikiResult(result));
 
                 console.log(
                     '[Contour-search iframe] contour search completed:',
