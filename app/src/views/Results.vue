@@ -13,8 +13,10 @@
                         :setting="result.setting || {}"
                         :display-name="getDisplayName(result)"
                         :aliases="getAliases(result)"
-                        :setting-i-d="getSettingID(result)"
-                        :score="result.score"
+                        :setting-i-d="getFolkwikiSettingID(result)"
+                        :score="typeof result.score === 'number' ? result.score : null"
+                        :result-url="getFolkwikiResultUrl(result)"
+                        source="folkwiki"
                     />
                 </v-list>
             </template>
@@ -115,10 +117,10 @@
 <script>
 import ResultRow from '@/components/ResultRow';
 import store from '@/services/store';
-import { tuneUrl } from '@/js/tuneUrl';
 
 const TRANSPOSER_ORIGIN = 'https://www.abctransposer.de';
 const GITHUB_PAGES_ORIGIN = 'https://jensisjensis.github.io';
+const FOLKWIKI_TUNE_BASE = 'http://www.folkwiki.se/Musik/';
 const SPILLEFOLK_TUNE_URL =
     'https://www.spillefolk.dk/nodesamling/visnode.php';
 
@@ -140,11 +142,8 @@ export default {
                 ? store.state.lastNameQuery
                 : '',
 
-            // Keine weiteren Partner-Iframes erzeugen, wenn Folkwiki
-            // selbst als iframe eingebettet ist.
             isEmbedded: window.parent !== window,
 
-            // Abctransposer.
             externalResults: [],
             externalSearchError: '',
             transposerReady: false,
@@ -152,14 +151,12 @@ export default {
             transposerNameRequestId: null,
             folkwikiResultsReady: false,
 
-            // Spillefolk.
             spillefolkResults: [],
             spillefolkSearchError: '',
             spillefolkReady: false,
             spillefolkRequestId: null,
             spillefolkNameRequestId: null,
 
-            // Akkerboom.
             akkerboomResults: [],
             akkerboomSearchError: '',
             akkerboomReady: false,
@@ -202,7 +199,7 @@ export default {
         },
 
         visibleExternalSources() {
-            return this.externalSources.filter((source) =>
+            return this.externalSources.filter(source =>
                 source.results.length || source.error,
             );
         },
@@ -283,30 +280,91 @@ export default {
             }
         },
 
-        getSettingID(result) {
+        getFolkwikiSettingID(result) {
             if (!result || typeof result !== 'object') {
                 return null;
             }
 
             const setting = result.setting || {};
 
-            const settingID =
-                result.settingID !== undefined && result.settingID !== null
-                    ? result.settingID
-                    : result.setting_id !== undefined &&
-                      result.setting_id !== null
-                        ? result.setting_id
-                        : setting.settingID !== undefined &&
-                          setting.settingID !== null
-                            ? setting.settingID
-                            : setting.setting_id !== undefined &&
-                              setting.setting_id !== null
-                                ? setting.setting_id
-                                : setting.tune_id;
+            // Im Folkwiki-JSON liegt die numerische Seiten-ID im Setting.
+            // Ein Treffer kann zusätzlich eine äußere setting_id besitzen,
+            // die nur den internen Map-Schlüssel (Slug) bezeichnet.
+            // Deshalb zuerst die ID aus dem Setting prüfen.
+            const candidates = [
+                setting.setting_id,
+                setting.settingID,
+                result.setting_id,
+                result.settingID,
+            ];
 
-            return settingID !== undefined && settingID !== null
-                ? String(settingID)
-                : null;
+            for (const candidate of candidates) {
+                if (
+                    typeof candidate !== 'string' &&
+                    typeof candidate !== 'number'
+                ) {
+                    continue;
+                }
+
+                const settingID = String(candidate).trim();
+
+                if (/^\d+$/.test(settingID)) {
+                    return settingID;
+                }
+            }
+
+            // tune_id ist ein Slug und keine Folkwiki-Seiten-ID.
+            return null;
+        },
+
+        getFolkwikiUrlFromID(settingID) {
+            if (
+                typeof settingID !== 'string' &&
+                typeof settingID !== 'number'
+            ) {
+                return null;
+            }
+
+            const id = String(settingID).trim();
+
+            if (!/^\d+$/.test(id)) {
+                return null;
+            }
+
+            return `${FOLKWIKI_TUNE_BASE}${encodeURIComponent(id)}`;
+        },
+
+        getFolkwikiResultUrl(result) {
+            // Lokale Folkwiki-Links ausschließlich aus der numerischen
+            // setting_id erzeugen, nicht aus tune_id oder tunebook/index.
+            const url = this.getFolkwikiUrlFromID(
+                this.getFolkwikiSettingID(result),
+            );
+
+            // Ohne numerische ID wenigstens den Basislink zurückgeben.
+            return url || FOLKWIKI_TUNE_BASE;
+        },
+
+        getSettingID(result) {
+            if (!result || typeof result !== 'object') {
+                return null;
+            }
+
+            const candidates = [
+                result.setting_id,
+                result.settingID,
+                result.setting && result.setting.setting_id,
+                result.setting && result.setting.settingID,
+                result.setting && result.setting.tune_id,
+            ];
+
+            const rawID = candidates.find(value =>
+                value !== undefined &&
+                value !== null &&
+                String(value).trim(),
+            );
+
+            return rawID !== undefined ? String(rawID).trim() : null;
         },
 
         getResultKey(result, fallback) {
@@ -414,7 +472,7 @@ export default {
                         return parsedUrl.href;
                     }
                 } catch (error) {
-                    // Bei ungültiger URL die ID-Variante verwenden.
+                    // Bei ungültiger URL die ID-Variante versuchen.
                 }
             }
 
@@ -490,8 +548,8 @@ export default {
                 ...((result && result.setting) || {}),
             };
 
-            // Ohne externe URL dürfen diese fremden IDs nicht
-            // als lokale Folkwiki-IDs interpretiert werden.
+            // Fremde IDs ohne externe URL nicht als lokale Folkwiki-IDs
+            // weiterreichen.
             if (
                 (
                     source === 'spillefolk' ||
@@ -523,30 +581,21 @@ export default {
 
         getResultsPayload() {
             return this.lastResults.map((result) => {
-                const setting = result.setting || {};
-
-                const settingID =
-                    result.settingID !== undefined &&
-                    result.settingID !== null
-                        ? result.settingID
-                        : result.setting_id !== undefined &&
-                          result.setting_id !== null
-                            ? result.setting_id
-                            : setting.tune_id;
+                // Dieselbe ID und dieselbe URL wie in der lokalen Anzeige.
+                const settingID = this.getFolkwikiSettingID(result);
+                const url = this.getFolkwikiResultUrl(result);
 
                 return {
-                    setting,
+                    setting: result.setting || {},
                     display_name: this.getDisplayName(result),
                     aliases: this.getAliases(result),
                     score: typeof result.score === 'number'
                         ? result.score
                         : null,
-                    settingID: settingID != null
-                        ? String(settingID)
-                        : null,
-                    url: settingID != null
-                        ? tuneUrl(String(settingID))
-                        : '',
+                    setting_id: settingID,
+                    settingID,
+                    url: url || '',
+                    source: 'folkwiki',
                 };
             });
         },
@@ -699,9 +748,6 @@ export default {
                 message.type === 'akkerboom:ready-for-search'
             ) {
                 this.akkerboomReady = true;
-
-                // Beide Ready-Signale können eintreffen.
-                // Die Sendemethoden verhindern doppelte Anfragen.
                 this.sendContourToAkkerboom();
                 this.sendNameSearchToAkkerboom();
                 return;
@@ -872,7 +918,6 @@ export default {
 
             frame.contentWindow.postMessage(
                 {
-                    // Bestehenden Nachrichtentyp beibehalten.
                     type: 'akkerboom:name-search',
                     requestId: this.spillefolkNameRequestId,
                     query: this.lastNameQuery.trim(),

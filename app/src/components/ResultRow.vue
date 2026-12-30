@@ -1,8 +1,7 @@
-<!-- Modified by David Fernández, 2026. See git history for details. -->
 <template>
     <a
         class="result-link"
-        :href="resultHref || null"
+        :href="resultHref"
         target="_blank"
         rel="noopener noreferrer"
     >
@@ -60,6 +59,11 @@ import utils from '@/js/utils.js';
 import store from '@/services/store.js';
 import { HistoryItem } from '@/js/schema';
 import { tuneUrl } from '@/js/tuneUrl';
+import {
+    getFolkwikiSettingID as resolveFolkwikiSettingID,
+} from '@/js/folkwikiSettingID';
+
+const FOLKWIKI_TUNE_BASE = 'http://www.folkwiki.se/Musik/';
 
 export default {
     name: 'ResultRow',
@@ -79,7 +83,7 @@ export default {
             required: false,
         },
         settingID: {
-            type: String,
+            type: [String, Number],
             default: null,
             required: false,
         },
@@ -102,10 +106,28 @@ export default {
 
     computed: {
         resolvedSettingID() {
+            const source = String(this.source || '').toLowerCase();
+
+            if (source === 'folkwiki') {
+                return resolveFolkwikiSettingID({
+                    setting: this.setting,
+                    settingID: this.settingID,
+                });
+            }
+
             return this.settingID || this.setting.tune_id || null;
         },
 
         asturTradUrl() {
+            // Abctransposer benötigt das vollständige Settingobjekt
+            // mit tunebook und index, nicht nur die tune_id.
+            if (
+                String(this.source || '').toLowerCase() ===
+                'abctransposer'
+            ) {
+                return tuneUrl(this.setting);
+            }
+
             const tuneID = this.resolvedSettingID;
 
             if (tuneID === null || tuneID === '') {
@@ -116,14 +138,30 @@ export default {
         },
 
         resultHref() {
-            // Eine mitgegebene externe URL hat Vorrang.
-            if (this.resultUrl) {
-                return this.resultUrl;
+            // Eine vollständige URL aus dem Treffer hat Vorrang.
+            if (
+                typeof this.resultUrl === 'string' &&
+                this.resultUrl.trim()
+            ) {
+                return this.resultUrl.trim();
             }
 
-            // IDs anderer Quellen nicht als Folkwiki-ID behandeln.
             const source = String(this.source || '').toLowerCase();
 
+            if (source === 'folkwiki') {
+                const settingID = this.resolvedSettingID;
+                const id = settingID === null || settingID === undefined
+                    ? ''
+                    : String(settingID).trim();
+
+                // Bei numerischer setting_id direkt zum Folkwiki-Eintrag.
+                // Ohne erkannte ID bleibt wenigstens der Basislink anklickbar.
+                return /^\d+$/.test(id)
+                    ? `${FOLKWIKI_TUNE_BASE}${encodeURIComponent(id)}`
+                    : FOLKWIKI_TUNE_BASE;
+            }
+
+            // Fremde Quellen nicht mit einer Folkwiki-ID verlinken.
             if (
                 source.includes('akkerboom') ||
                 source.includes('spillefolk')

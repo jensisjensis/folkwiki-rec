@@ -24,6 +24,9 @@ import store from '@/services/store';
 import HistoryRow from '@/components/HistoryRow';
 import utils from '@/js/utils';
 import { tuneUrl } from '@/js/tuneUrl';
+import {
+    getFolkwikiSettingID as resolveFolkwikiSettingID,
+} from '@/js/folkwikiSettingID';
 
 const TRANSPOSER_ORIGIN = 'https://www.abctransposer.de';
 
@@ -34,19 +37,21 @@ export default {
         HistoryRow,
     },
 
-    data: function () {
+    data() {
         return {
             historyItems: [],
             historyRowsProps: [],
         };
     },
 
-    created: function () {
+    created() {
         eventBus.$emit('parentViewActivated');
 
         store.getHistoryItems().then((historyItems) => {
             this.historyItems = historyItems.filter(
-                historyItem => historyItem.result && !historyItem.result.contour
+                historyItem =>
+                    historyItem.result &&
+                    !historyItem.result.contour,
             );
 
             this.historyRowsProps = this.historyItems.map((historyItem) => {
@@ -62,9 +67,11 @@ export default {
                 }
 
                 return {
-                    name: utils.parseDisplayableName(result.displayName || ''),
+                    name: utils.parseDisplayableName(
+                        result.displayName || '',
+                    ),
                     aliases: (result.aliases || []).map(alias =>
-                        utils.parseDisplayableName(alias)
+                        utils.parseDisplayableName(alias),
                     ),
                     descriptor: utils.parseDisplayableDescription(setting),
                     timestamp: historyItem.timestamp,
@@ -76,13 +83,19 @@ export default {
 
     methods: {
         getHistoryUrl(result, setting) {
-            // Gespeicherte vollständige URL bevorzugen. Das ist wichtig für
-            // Ergebnisse aus anderen Quellen, etwa Spillefolk.
+            const source = String(result.source || 'folkwiki').toLowerCase();
+            const savedUrl =
+                typeof result.url === 'string'
+                    ? result.url.trim()
+                    : '';
+
+            // Bei anderen Quellen die vollständig gespeicherte URL
+            // bevorzugen, zum Beispiel für Spillefolk.
             if (
-                typeof result.url === 'string' &&
-                result.url.trim()
+                source !== 'folkwiki' &&
+                savedUrl
             ) {
-                return result.url.trim();
+                return savedUrl;
             }
 
             // Abctransposer-Einträge: Link mit Tunebook und Tune-/Set-Index.
@@ -97,7 +110,10 @@ export default {
                         setting.settuneindex !== undefined &&
                         setting.settuneindex !== null
                     ) {
-                        params.set('settuneindex', setting.settuneindex);
+                        params.set(
+                            'settuneindex',
+                            setting.settuneindex,
+                        );
                     }
 
                     return `${TRANSPOSER_ORIGIN}/index.php?${params.toString()}`;
@@ -113,21 +129,36 @@ export default {
 
                 console.warn(
                     '[History: Abctransposer-Eintrag ohne Tune- oder Set-Index]',
-                    setting
+                    setting,
                 );
 
                 return null;
             }
 
-            // Folkwiki-Fallback für History-Einträge ohne gespeicherte URL.
-            const settingID =
-                result.settingID != null && result.settingID !== ''
-                    ? result.settingID
-                    : setting.tune_id;
+            // Fremde Einträge ohne gespeicherte URL nicht als
+            // Folkwiki-IDs interpretieren.
+            if (
+                source.includes('akkerboom') ||
+                source.includes('spillefolk')
+            ) {
+                return null;
+            }
 
-            return settingID != null && settingID !== ''
-                ? tuneUrl(String(settingID))
-                : null;
+            // Folkwiki-Link aus der numerischen setting_id erzeugen.
+            // Diese Prüfung kommt vor einer eventuell alten gespeicherten
+            // Folkwiki-URL, damit alte Slug-URLs nicht weiterverwendet werden.
+            const settingID = resolveFolkwikiSettingID({
+                ...result,
+                setting,
+            });
+
+            if (settingID !== null) {
+                return tuneUrl(settingID);
+            }
+
+            // Rückfall für ältere Einträge, bei denen keine numerische
+            // Folkwiki-ID mehr auflösbar ist.
+            return savedUrl || null;
         },
     },
 };
